@@ -3,17 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TIDEGATE — a duel for three sluices</title>
+<title>The Assay Office: a card duel for two pans</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #04121a; }
-  #stage { position: fixed; inset: 0; margin: auto; display: block; cursor: default; }
-  /* Read aloud, never shown: the line a screen reader announces after each bell. */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070d0c; }
+  #game {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none; cursor: pointer; background: #070d0c;
+  }
+  /* Read aloud, never shown: the status line screen readers announce. */
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<canvas id="stage" width="1280" height="800" aria-label="Tidegate: a card duel for three sluices. The Warden of the tide shows the card it will lead and the sluice it will hit, then you stack your own cards above it in up to two sluices, seal the gate, and every sluice pays its margin in water. Empty the Warden's gate before yours runs dry."></canvas>
-<p id="status" role="status" aria-live="polite"></p>
+<canvas id="game" aria-label="The Assay Office: lay up to three stamped ingots on your pan, weigh them against Factor Vane's face-up hand, and bank the marks the heavier pan earns."></canvas>
+<p id="status" role="status" aria-live="polite">The Assay Office. Press Enter to open the book.</p>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

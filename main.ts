@@ -1,8 +1,9 @@
-// The hand-in for Tidegate (Node 22, standard library only): the game is this directory's game/
-// folder, plain static files a desktop browser loads offline (game/index.html and its ES modules, no
-// library and no network request), and this program hands it in. It copies game/ and screenshots/
-// from beside this file to /output and writes /output/dossier.json, the summary the judge reads,
-// with the vendored make.fun library. Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
+// The hand-in for The Assay Office (Node 22, standard library only): the game is this directory's
+// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
+// modules, no library and no network request), and this program hands it in. It copies game/ and
+// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
+// judge reads, with the vendored make.fun library. Outside the grader, MAKEFUN_OUTPUT_DIR stands in
+// for /output:
 // mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 //
 // Serve the game to play it with `node serve.ts`, then open http://localhost:8080.
@@ -37,7 +38,7 @@ try {
   const dossier = buildDossier(out, caps);
   writeFileSync(join(out, 'dossier.json'), dossier);
   // One line on what was handed in, so a local run says the sizes the gate will read.
-  console.log(`Tidegate handed in: ${join(out, 'dossier.json')} (${Buffer.byteLength(dossier)} bytes)`);
+  console.log(`The Assay Office handed in: ${join(out, 'dossier.json')} (${Buffer.byteLength(dossier)} bytes)`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error(`main.ts: no dossier.json written: ${err.message}`);

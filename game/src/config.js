@@ -1,5 +1,5 @@
-// The fixed shape of the tidegate table and every number the duel is tuned by. The game draws into
-// a 1280x800 stage the browser scales to the window, so one screenshot is the same picture on any
+// The fixed shape of the assay table and every number the duel is tuned by. The game draws into a
+// 1280x800 stage the browser scales to the window, so one screenshot is the same picture on any
 // machine and the contact sheet the judge sees is the table exactly as it is played.
 
 export const VIEW = { width: 1280, height: 800 };
@@ -7,117 +7,94 @@ export const VIEW = { width: 1280, height: 800 };
 /** The loop's fixed step, in seconds: the duel advances only in these, never by wall-clock delta. */
 export const STEP = 1 / 60;
 
-export const RULES = {
-  water: 34,
-  handStart: 6,
-  handMax: 8,
-  drawPerBell: 2,
-  bellMax: 9,
-  laneMax: 2,
-  // A sluice pays its winner the difference in totals, held to a cap, and the spring pays double.
-  capPlain: 5,
-  capSpring: 9,
-  // The Warden's turn is paced in beats of about 700 ms per card, so its answer can be watched and
-  // its numbers read instead of resolving in one frame.
-  beat: 0.7,
-  slide: 0.4,
-  settle: 0.62,
-  clear: 0.75,
-  ironBonus: 2,
-  saltPierce: 2,
-  reedWard: 2,
-};
-
-/**
- * The four waters, each told apart by colour and by a shape: a triangle, a ring, a square and a
- * diamond. Each prints its role on the card, so a card is worth more than its number.
- */
-export const SUITS = [
-  {
-    id: 'salt',
-    name: 'SALT',
-    glyph: 'triangle',
-    role: 'PIERCE',
-    note: '+2 damage when it wins',
-    colour: '#cfe9f7',
-    deep: '#123642',
-    pale: '#e6f4fb',
-  },
-  {
-    id: 'reed',
-    name: 'REED',
-    glyph: 'ring',
-    role: 'WARD',
-    note: 'cuts 2 from a loss',
-    colour: '#5ecf8b',
-    deep: '#0f3a26',
-    pale: '#d7f4e3',
-  },
-  {
-    id: 'iron',
-    name: 'IRON',
-    glyph: 'square',
-    role: 'STACK',
-    note: '+2 as the second card',
-    colour: '#ec6a52',
-    deep: '#4a1408',
-    pale: '#f8d9d0',
-  },
-  {
-    id: 'lantern',
-    name: 'LANTERN',
-    glyph: 'diamond',
-    role: 'DRAW',
-    note: 'draws a card as it lands',
-    colour: '#f0c05a',
-    deep: '#4a3405',
-    pale: '#fbecc4',
-  },
-];
-
-/** Suit by id, for names and colours while scoring. */
-export const SUIT = Object.fromEntries(SUITS.map((suit) => [suit.id, suit]));
-
-/** Where each part of the table sits. One place, so the renderer and the hit tests agree. */
+/** Every rectangle the table is laid out in, so the painter and the hit test agree by construction. */
 export const LAYOUT = {
-  topBar: { x: 0, y: 0, w: 1280, h: 88 },
-  lanes: { y: 92, h: 438, w: 384, x: [40, 448, 856], cardW: 150, cardH: 162, gap: 14 },
-  label: { spring: 108, name: 128, plain: 118 },
-  itsRow: 132,
-  measure: { y: 298, h: 58 },
-  myRow: 362,
-  gate: { x: 0, y: 536, w: 1280, h: 52 },
-  hint: { y: 592, h: 22 },
-  hand: { y: 604, w: 118, h: 158, gap: 12 },
-  foot: { y: 784, h: 16 },
+  header: { h: 56 },
+  rival: { y: 62, h: 152, card: { w: 128, h: 150 }, gap: 10, handX: 362 },
+  book: { x: 24, y: 214, w: 268, h: 282 },
+  weigh: { x: 988, y: 214, w: 268, h: 282 },
+  balance: { pivotX: 640, pivotY: 268, arm: 196, chain: 108, dishRx: 94, dishRy: 15, tilt: 0.16 },
+  intent: { x: 24, y: 500, w: 1232, h: 64 },
+  legend: { y: 576 },
+  hand: { y: 584, card: { w: 146, h: 166 }, gap: 12, left: 40 },
+  action: { x: 1024, y: 584, w: 216, h: 166 },
+  footer: { y: 764 },
 };
 
 export const PALETTE = {
-  night: '#05121a',
-  deep: '#081c25',
-  felt: '#0c2530',
-  feltHi: '#12323d',
-  rule: '#1d4150',
-  ruleSoft: '#143039',
-  paper: '#f0e7d0',
-  paperShade: '#dcd1b6',
-  ink: '#0b1a20',
-  text: '#e8f1f2',
-  muted: '#8fa9b3',
-  dim: '#5b7681',
-  brass: '#e0b76a',
-  brassDim: '#8a6f3c',
-  you: '#6fd6c9',
-  it: '#e2705a',
-  hurt: '#ef7a5c',
-  heal: '#7fe0a8',
+  ink: '#08110f',
+  wall: '#152421',
+  wallDeep: '#0c1716',
+  lamp: '#f2c98a',
+  bench: '#2b1a12',
+  benchLit: '#45291a',
+  brass: '#e6b45c',
+  brassDeep: '#8a6124',
+  brassPale: '#fae3ae',
+  copper: '#d9774a',
+  jade: '#5fc39a',
+  parchment: '#f2e4c4',
+  you: '#84dcc6',
+  rival: '#e08a6a',
+  shadow: 'rgba(0, 0, 0, 0.5)',
 };
 
-export const FONT = {
-  display: '"Georgia", "DejaVu Serif", "Times New Roman", serif',
-  ui: '"DejaVu Sans", "Liberation Sans", system-ui, sans-serif',
-  mono: '"DejaVu Sans Mono", "Liberation Mono", monospace',
+/** The three ores. Each is told apart by colour and by a shape, never by its name alone. */
+export const ORES = [
+  {
+    id: 'ore',
+    name: 'ORE',
+    glyph: 'square',
+    rule: 'plain weight',
+    light: '#f3c67c',
+    mid: '#c98f3d',
+    deep: '#5d3a12',
+  },
+  {
+    id: 'flux',
+    name: 'FLUX',
+    glyph: 'ring',
+    rule: 'weighs your lightest again',
+    light: '#a8ebcd',
+    mid: '#4fae86',
+    deep: '#1b4436',
+  },
+  {
+    id: 'slag',
+    name: 'SLAG',
+    glyph: 'triangle',
+    rule: 'cuts 2 from their pan',
+    light: '#cbb6f2',
+    mid: '#8f74c9',
+    deep: '#372a55',
+  },
+];
+
+export const RULES = {
+  marksToWin: 15,
+  roundsMax: 5,
+  handMax: 6,
+  playMax: 3,
+  /** The most a single round can bank, so one heavy pan never decides the whole duel. */
+  bankCap: 6,
+  pairBonus: 3,
+  runBonus: 4,
+  slagCut: 2,
+  /** The Factor lays one card every beat, so its answer can be watched instead of snapping in. */
+  beat: 0.7,
+  intentHold: 0.85,
+  weighTime: 1.7,
+  bankTime: 1.2,
+  /** The deck each side shuffles: sixteen stamped ingots, the same recipe both sides. */
+  deck: [
+    ['ore', 1], ['ore', 2], ['ore', 3], ['ore', 4], ['ore', 5], ['ore', 6], ['ore', 7],
+    ['flux', 2], ['flux', 3], ['flux', 4], ['flux', 5],
+    ['slag', 1], ['slag', 2], ['slag', 4], ['slag', 5], ['ore', 5],
+  ],
 };
 
-/** The lane names, printed on the board so a still frame names its own columns. */
-export const LANE_NAMES = ['SLUICE I', 'SLUICE II', 'SLUICE III'];
+export const NAMES = {
+  you: 'THE ASSAYER',
+  rival: 'FACTOR VANE',
+  house: 'THE ASSAY OFFICE',
+};
