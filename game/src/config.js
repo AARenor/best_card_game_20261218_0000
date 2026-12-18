@@ -14,7 +14,7 @@ export const LAYOUT = {
   rival: { y: 52, h: 118, card: { w: 108, h: 112 }, gap: 8, handX: 330 },
   book: { x: 20, y: 178, w: 250, h: 218 },
   weigh: { x: 1010, y: 178, w: 250, h: 218 },
-  balance: { pivotX: 640, pivotY: 196, arm: 168, chain: 76, dishRx: 84, dishRy: 13, tilt: 0.18 },
+  balance: { pivotX: 640, pivotY: 190, arm: 170, chain: 72, dishRx: 92, dishRy: 14, tilt: 0.18 },
   intent: { x: 20, y: 404, w: 1240, h: 46 },
   legendY: 470,
   hand: { y: 484, card: { w: 146, h: 132 }, gap: 10, left: 28 },

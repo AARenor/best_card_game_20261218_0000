@@ -88,10 +88,10 @@ export function paintPan(ctx, cards, cx, cy, scale, highlight) {
   }
   // Wide enough spacing that each stamp's numeral stays whole: three ingots across a pan never
   // cover each other's weight, which is the one thing a pan has to say.
-  const step = cards.length === 1 ? 0 : Math.min(70 * scale, 168 * scale / (cards.length - 1));
+  const step = cards.length === 1 ? 0 : Math.min(84 * scale, 196 * scale / (cards.length - 1));
   const start = cx - step * (cards.length - 1) / 2;
   cards.forEach((card, index) => {
-    paintIngot(ctx, card, start + step * index, cy, 86 * scale, 100 * scale, {
+    paintIngot(ctx, card, start + step * index, cy, 98 * scale, 96 * scale, {
       lift: highlight === card.id ? 6 : 0,
       dim: false,
       tilt: (index - (cards.length - 1) / 2) * 0.035,
