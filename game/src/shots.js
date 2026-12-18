@@ -2,7 +2,7 @@
 // fresh duel for a fixed number of steps, steered by a simple pilot, so the frame is what a real
 // duel of that length looks like and the same seed always gives the same frame.
 import { RULES } from './config.js';
-import { PHASE, advance, commitFlight, createDuel } from './duel.js';
+import { PHASE, advance, commitFlight, createDuel, hoardSuitOf } from './duel.js';
 import { clash, combos, scoreFlight } from './rules.js';
 import { flights } from './ai.js';
 
@@ -30,9 +30,11 @@ function pilotFlight(state, mood) {
       if (flight.length !== 1) continue;
       score = scoreFlight(flight).power;
     } else if (mood === 'sharp') {
-      const result = clash(flight, state.rival.hand);
+      // The sharp pilot reads the Court's hoard exactly as the intent panel prints it.
+      const result = clash(flight, state.rival.hand, hoardSuitOf(state));
       score = (result.winner === 'player' ? result.damage * 4 : -result.damage * 3) + result.player.power * 0.4;
       score += combos(flight).length * 2;
+      if (result.playerReadsHoard) score += 3;
     } else {
       score = scoreFlight(flight).power + combos(flight).length;
     }

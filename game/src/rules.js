@@ -91,7 +91,17 @@ export function gloomDrain(cards) {
  * point per point of margin, so a narrow win stings and a wide one decides a duel; Thorn adds its
  * pierce to the winner's blow.
  */
-export function clash(playerCards, rivalCards) {
+/**
+ * The clash of two flights: which one wins, by how much, and what each side suffers. Damage is one
+ * point per point of margin, so a narrow win stings and a wide one decides a duel; Thorn adds its
+ * pierce to the winner's blow.
+ *
+ * `read` is what the player is told about the Court's hand (its intent panel names the suit it
+ * hoards). A flight that leads the suit smothering the Court's hoard is the answer the panel asks
+ * for, and it takes a bigger counter bonus than the wheel's ordinary +3: reading the Court and
+ * answering it is the game's central decision, so it is worth more than a lucky sum.
+ */
+export function clash(playerCards, rivalCards, hoardSuit = null) {
   const playerDrain = gloomDrain(rivalCards);
   const rivalDrain = gloomDrain(playerCards);
   const player = scoreFlight(playerCards, playerDrain);
@@ -101,8 +111,11 @@ export function clash(playerCards, rivalCards) {
   const rivalSuit = dominantSuit(rivalCards);
   const playerCounters = playerSuit !== null && rivalSuit !== null && COUNTER[playerSuit] === rivalSuit;
   const rivalCounters = playerSuit !== null && rivalSuit !== null && COUNTER[rivalSuit] === playerSuit;
+  // Leading the suit that smothers the Court's hoard: the read the intent panel is offering.
+  const playerReadsHoard = hoardSuit !== null && playerSuit !== null && COUNTER[playerSuit] === hoardSuit;
   if (playerCounters) player.power += RULES.counterBonus;
   if (rivalCounters) rival.power += RULES.counterBonus;
+  if (playerReadsHoard && !playerCounters) player.power += RULES.readBonus;
 
   const margin = player.power - rival.power;
   const winner = margin > 0 ? 'player' : margin < 0 ? 'rival' : null;
@@ -125,6 +138,7 @@ export function clash(playerCards, rivalCards) {
     rivalSuit,
     playerCounters,
     rivalCounters,
+    playerReadsHoard,
     winner,
     margin,
     damage,

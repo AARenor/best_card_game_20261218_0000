@@ -4,7 +4,7 @@
 // exactly what is clickable.
 import { COUNTER, LAYOUT, PALETTE, RULES, SUIT_BY_KEY, SUITS, VIEW } from './config.js';
 import { drawCard, drawCardBack, drawSigil, drawSuitChip, roundRect } from './cards.js';
-import { PHASE, selectionReadout } from './duel.js';
+import { PHASE, hoardSuitOf, selectionReadout } from './duel.js';
 
 /** A soft radial glow, used for lanterns and for the win flourish. */
 function glow(ctx, cx, cy, radius, color, alpha) {
@@ -438,19 +438,20 @@ export function drawIntentPanel(ctx, state) {
 }
 
 /**
- * The one sentence that makes the Court's plan counterable: which of your suits it smothers, and
- * how much power its hand could still put on the table.
+ * The one sentence that makes the Court's plan counterable: which suit it hoards, which of your
+ * suits smothers it, and what answering that is worth. The panel, the clash and the Court's own
+ * plan all read the same fact (`hoardSuitOf`), so what it says is what it will do.
  */
 export function threatLine(state) {
-  if (state.rival.hand.length === 0) return '';
-  const counts = new Map();
-  for (const card of state.rival.hand) counts.set(card.suit, (counts.get(card.suit) ?? 0) + 1);
-  const heaviest = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-  if (heaviest === undefined) return '';
-  const suit = SUIT_BY_KEY[heaviest[0]];
-  const smothers = SUITS.find((entry) => COUNTER[entry.key] === heaviest[0]);
-  if (heaviest[1] < 2) return `Its hand is thin: ${state.rival.hand.length} cards left.`;
-  return `It hoards ${suit.name}, which smothers ${smothers?.name ?? 'nothing'}. Lead wide.`;
+  // At the pick the panel reads the Court's live hand; through the clash it keeps the read frozen at
+  // the moment the flight was locked in, so the still shows the decision the player made.
+  const hoard = state.readHoard ?? hoardSuitOf(state);
+  const size = state.readHoard !== null ? state.readHoardSize : state.rival.hand.length;
+  if (size === 0) return '';
+  if (hoard === null) return `Its hand is thin: ${size} cards left.`;
+  const hoardSuit = SUIT_BY_KEY[hoard];
+  const answer = SUITS.find((entry) => COUNTER[entry.key] === hoard);
+  return `It hoards ${hoardSuit.name}; lead ${answer?.name ?? 'wide'} to smother it (+${RULES.readBonus} power).`;
 }
 
 /** The key panel: the four suits, the counter wheel, and the combos, all printable at a glance. */
@@ -463,7 +464,7 @@ export function drawKeyPanel(ctx) {
 
   // The four flames with their role.
   SUITS.forEach((suit, i) => {
-    const y = area.y + 62 + i * 40;
+    const y = area.y + 58 + i * 36;
     drawSuitChip(ctx, suit.key, area.x + 28, y - 4, 12);
     ctx.fillStyle = PALETTE.parchment;
     ctx.font = '700 14px Georgia, serif';
@@ -477,16 +478,16 @@ export function drawKeyPanel(ctx) {
 
   ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
   ctx.beginPath();
-  ctx.moveTo(area.x + 14, area.y + 222);
-  ctx.lineTo(area.x + area.w - 14, area.y + 222);
+  ctx.moveTo(area.x + 14, area.y + 202);
+  ctx.lineTo(area.x + area.w - 14, area.y + 202);
   ctx.stroke();
 
   // The counter wheel: four chips in a diamond with the ring between them.
   ctx.fillStyle = PALETTE.gold;
   ctx.font = '700 11px Georgia, serif';
-  ctx.fillText('COUNTER WHEEL', area.x + 16, area.y + 244);
+  ctx.fillText('COUNTER WHEEL', area.x + 16, area.y + 222);
   const cx = area.x + area.w / 2;
-  const cy = area.y + 292;
+  const cy = area.y + 264;
   const ring = [['ember', -1, -1], ['gloom', 1, -1], ['dew', 1, 1], ['thorn', -1, 1]];
   ctx.strokeStyle = 'rgba(232, 199, 120, 0.35)';
   ctx.lineWidth = 1.4;
@@ -503,20 +504,20 @@ export function drawKeyPanel(ctx) {
   ctx.textAlign = 'left';
   ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
   ctx.beginPath();
-  ctx.moveTo(area.x + 14, area.y + 388);
-  ctx.lineTo(area.x + area.w - 14, area.y + 388);
+  ctx.moveTo(area.x + 14, area.y + 346);
+  ctx.lineTo(area.x + area.w - 14, area.y + 346);
   ctx.stroke();
 
   ctx.fillStyle = PALETTE.gold;
   ctx.font = '700 11px Georgia, serif';
-  ctx.fillText('COMBOS', area.x + 16, area.y + 410);
+  ctx.fillText('COMBOS', area.x + 16, area.y + 368);
   const comboList = [
     ['Brood', 'three of one suit', '+3'],
     ['Run', 'three values in a row', '+5'],
     ['Twins', 'two cards of a value', '+4'],
   ];
   comboList.forEach(([name, how, bonus], i) => {
-    const y = area.y + 432 + i * 19;
+    const y = area.y + 388 + i * 17;
     ctx.fillStyle = PALETTE.parchment;
     ctx.font = '700 12px Georgia, serif';
     ctx.fillText(name, area.x + 16, y);
@@ -528,6 +529,21 @@ export function drawKeyPanel(ctx) {
     ctx.fillText(bonus, area.x + area.w - 16, y);
     ctx.textAlign = 'left';
   });
+
+  // The read: the one rule that rewards watching the Court rather than counting your own sum.
+  ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
+  ctx.beginPath();
+  ctx.moveTo(area.x + 14, area.y + 432);
+  ctx.lineTo(area.x + area.w - 14, area.y + 432);
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.gold;
+  ctx.font = '700 11px Georgia, serif';
+  ctx.fillText('THE READ', area.x + 16, area.y + 452);
+  ctx.fillStyle = PALETTE.parchment;
+  ctx.font = '600 12px Georgia, serif';
+  wrap('Lead the suit that smothers the Court\'s hoard for +2 power.', area.w - 32, ctx)
+    .slice(0, 3)
+    .forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 470 + i * 16));
   ctx.restore();
 }
 

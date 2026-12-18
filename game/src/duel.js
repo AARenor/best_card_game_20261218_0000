@@ -54,6 +54,8 @@ export function createDuel(seed) {
     flash: 0,
     lastClash: null,
     roundHistory: [],
+    readHoard: null,
+    readHoardSize: 0,
     finalFlights: { player: [], rival: [] },
   };
   state.roundLimit = RULES.roundLimit;
@@ -87,6 +89,26 @@ function createSeeded(seed) {
 export function logLine(state, text, tone = 'plain') {
   state.log.push({ text, tone });
   if (state.log.length > 40) state.log.shift();
+}
+
+/**
+ * The suit the Court is hoarding: the most common suit in its hand, or null when it holds none or
+ * every suit once. The intent panel names it, and a flight that leads the suit smothering it takes
+ * the read bonus, so this one function ties the panel, the AI's plan and the clash's scoring to the
+ * same fact.
+ */
+export function hoardSuitOf(state) {
+  const counts = new Map();
+  for (const card of state.rival.hand) counts.set(card.suit, (counts.get(card.suit) ?? 0) + 1);
+  let best = null;
+  let bestCount = 1;
+  for (const [suit, count] of counts) {
+    if (count > bestCount) {
+      best = suit;
+      bestCount = count;
+    }
+  }
+  return best;
 }
 
 /** A floating number that rises and fades over the table, for damage and healing. */
@@ -135,6 +157,10 @@ export function commitFlight(state) {
   if (state.phase !== PHASE.PICK) return;
   const cards = selectedCards(state);
   if (cards.length === 0) return;
+  // What the Court was holding when the flight was locked in: the panel keeps saying this through
+  // the round, so a still of the clash still shows the read the player made.
+  state.readHoard = hoardSuitOf(state);
+  state.readHoardSize = state.rival.hand.length;
   state.player.flight = cards;
   state.player.hand = state.player.hand.filter((card) => !state.selected.includes(card.id));
   state.selected = [];
@@ -189,11 +215,16 @@ function landBeat(state) {
 export function resolveRound(state) {
   const playerCards = state.player.flight;
   const rivalCards = state.rival.flight;
-  const result = clash(playerCards, rivalCards);
+  const result = clash(playerCards, rivalCards, state.readHoard ?? hoardSuitOf(state));
   state.lastClash = result;
   state.phase = PHASE.CLASH;
   state.phaseClock = 0;
   state.flash = 1;
+
+  if (result.playerReadsHoard) {
+    floatNumber(state, 470, 500, `READ +${RULES.readBonus}`, '#e8c778');
+    logLine(state, `You read the Court's hoard: +${RULES.readBonus} power.`, 'good');
+  }
 
   if (result.winner === 'player') {
     const dealt = Math.min(result.damage, state.rival.life);

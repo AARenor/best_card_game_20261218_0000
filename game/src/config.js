@@ -60,6 +60,7 @@ export const RULES = {
   damageCap: 8,
   clashDamage: 2,
   counterBonus: 3,
+  readBonus: 2,
   runBonus: 5,
   broodBonus: 3,
   twinsBonus: 4,
