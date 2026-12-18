@@ -143,18 +143,18 @@ export function drawEnd(ctx, state, win, clock) {
     spacing: 8,
   });
 
-  panel(ctx, 340, 348, 600, 156, 'rgba(3, 14, 20, 0.72)', PALETTE.rule, 14);
-  text(ctx, 'YOUR GATE', 448, 386, { font: `700 13px ${FONT.ui}`, fill: PALETTE.you, spacing: 2 });
-  text(ctx, String(result.mine), 448, 452, { font: `700 56px ${FONT.display}`, fill: PALETTE.text });
-  waterBar(ctx, 448, 466, 180, 10, result.mine / RULES.water, PALETTE.you, 'rgba(111, 214, 201, 0.18)');
-  text(ctx, 'THE WARDEN', 832, 386, { font: `700 13px ${FONT.ui}`, fill: PALETTE.it, align: 'right', spacing: 2 });
-  text(ctx, String(result.theirs), 832, 452, {
-    font: `700 56px ${FONT.display}`,
+  panel(ctx, 340, 344, 600, 168, 'rgba(3, 14, 20, 0.72)', PALETTE.rule, 14);
+  text(ctx, 'YOUR GATE', 448, 372, { font: `700 13px ${FONT.ui}`, fill: PALETTE.you, spacing: 2 });
+  text(ctx, String(result.mine), 448, 462, { font: `700 64px ${FONT.display}`, fill: PALETTE.text });
+  waterBar(ctx, 448, 476, 180, 10, result.mine / RULES.water, PALETTE.you, 'rgba(111, 214, 201, 0.18)');
+  text(ctx, 'THE WARDEN', 832, 372, { font: `700 13px ${FONT.ui}`, fill: PALETTE.it, align: 'right', spacing: 2 });
+  text(ctx, String(result.theirs), 832, 462, {
+    font: `700 64px ${FONT.display}`,
     fill: PALETTE.text,
     align: 'right',
   });
-  waterBar(ctx, 652, 466, 180, 10, result.theirs / RULES.water, PALETTE.it, 'rgba(226, 112, 90, 0.18)');
-  text(ctx, `BELLS FOUGHT ${result.bell} OF ${RULES.bellMax}`, 640, 494, {
+  waterBar(ctx, 652, 476, 180, 10, result.theirs / RULES.water, PALETTE.it, 'rgba(226, 112, 90, 0.18)');
+  text(ctx, `BELLS FOUGHT ${result.bell} OF ${RULES.bellMax}`, 640, 504, {
     font: `600 12px ${FONT.ui}`,
     fill: PALETTE.muted,
     align: 'center',

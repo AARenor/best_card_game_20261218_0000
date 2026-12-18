@@ -269,9 +269,10 @@ function drawGate(ctx, state) {
     align: 'center',
     spacing: 1.4,
   });
-  text(ctx, 'click a card, then a sluice', 320, row.y + 32, {
+  text(ctx, 'click a card then a sluice', 320, row.y + 32, {
     font: `500 13px ${FONT.ui}`,
     fill: PALETTE.muted,
+    maxWidth: 300,
   });
 
   // The Warden's posture, named, with what it means: the counter is a choice, not a guess.
