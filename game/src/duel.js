@@ -1,235 +1,238 @@
-// The duel itself: a bell-by-bell clash in which the Keeper turns its card face-up before you pick
-// yours, so every bell is a decision you can read. One card each, one clash, damage to the loser's
-// root. This file holds the state and its clock; the rules are in rules.js and the mind is in ai.js.
+// The duel itself: a bell-by-bell contest for three sluices. The Warden commits its whole answer
+// face up before the player acts; the player stacks cards into the sluices and seals the gate; then
+// the Warden lays its committed cards one beat apart, so its turn can be watched, and every sluice
+// settles and pays its margin in water. Nothing here draws: this module is the rules and the clock,
+// and the table draws whatever state says.
 
-import { RULES, STEP } from './config.js';
-import { drawCards, shuffledDeck } from './deck.js';
-import { clashBell } from './rules.js';
+import { RULES, SUIT } from './config.js';
+import { drawCards, makeDeck, settleLane, stackPower } from './cards.js';
+import { makeRandom } from './random.js';
+import { planBell, planLine } from './warden.js';
 
 export const PHASE = {
-  KEEPER: 'keeper',
-  INTENT: 'intent',
   YOURS: 'yours',
-  CLASH: 'clash',
+  WARDEN: 'warden',
   SETTLE: 'settle',
   OVER: 'over',
 };
 
-/** How long a struck card takes to snap into its slot, in seconds. */
-const SLIDE = 0.3;
-
-/** A fresh duel for `seed`: both roots full, both hands dealt, the Keeper holding the first move. */
+/** A fresh duel for `seed`, dealt and waiting on the player's first bell. */
 export function createDuel(seed) {
-  const deck = shuffledDeck(seed);
-  const youDeck = deck.splice(0, 20);
-  const keeperDeck = deck.splice(0, 20);
+  const next = makeRandom(seed);
   const state = {
     seed,
+    next,
     bell: 1,
-    phase: PHASE.KEEPER,
-    clock: RULES.beat,
-    you: { root: RULES.root, hand: [], bank: 0, deck: youDeck, spent: [] },
-    keeper: { root: RULES.root, hand: [], bank: 0, deck: keeperDeck, spent: [] },
-    intent: null,
-    intentBanked: false,
-    yourPlay: null,
-    yourBanked: false,
-    bankedThisBell: false,
+    phase: PHASE.YOURS,
+    you: { water: RULES.water, hand: [], played: [[], [], []], deck: makeDeck(next) },
+    it: { water: RULES.water, hand: [], played: [[], [], []], deck: makeDeck(next) },
+    picked: null,
+    plan: [],
+    bellDamage: { you: 0, it: 0 },
     result: null,
-    winner: null,
-    reason: null,
     log: [],
-    fx: { shake: 0, flip: 0, slide: 0, deal: 0, hurt: null },
-    titleFan: deck.slice(0, 5),
-    hint: 'Click a card, then STRIKE it or BANK it.',
+    floats: [],
+    t: 0,
+    queue: [],
+    fx: { slide: 0, settle: 0, shake: 0, deal: 0 },
   };
-  state.you.hand = drawCards(state.you.deck, RULES.handStart);
-  state.keeper.hand = drawCards(state.keeper.deck, RULES.handStart);
-  state.fx.deal = 0.62;
+  dealBell(state);
   return state;
 }
 
-/** One line in the duel's own log, newest first, kept to what fits on the table. */
-function note(state, text, tone = 'plain') {
-  state.log.unshift({ text, tone });
-  if (state.log.length > 6) state.log.pop();
+/** Deals both hands for the bell and commits the Warden's plan for it, face up. The first bell
+ * opens with a full hand; every later bell draws its two, which is what makes a big hand a choice
+ * about what to keep rather than a trickle. */
+export function dealBell(state) {
+  const draw = state.bell === 1 ? RULES.handStart : RULES.drawPerBell;
+  state.you.hand.push(...drawCards(state.you.deck, draw));
+  state.it.hand.push(...drawCards(state.it.deck, draw));
+  if (state.you.hand.length > RULES.handMax) state.you.hand.length = RULES.handMax;
+  if (state.it.hand.length > RULES.handMax) state.it.hand.length = RULES.handMax;
+  state.plan = planBell(state);
+  state.posture = state.plan.posture;
+  state.fx.deal = 1;
+  push(state, `Bell ${state.bell}. ${planLine(state)}`);
 }
 
-/** Draws for a side, up to the hand cap. Twenty cards a side is more than fourteen bells can use. */
-function draw(state, side, count = 1) {
-  const owner = state[side];
-  for (let i = 0; i < count; i += 1) {
-    if (owner.hand.length >= RULES.handMax) continue;
-    const card = owner.deck.shift();
-    if (card !== undefined) owner.hand.push(card);
-  }
+/** The card name as the board and the log print it. */
+export function cardName(card) {
+  if (card === null || card === undefined) return 'nothing';
+  return `${SUIT[card.suit].name} ${card.value}`;
 }
 
-/** The player strikes with `card`: it leaves the hand, its cord acts, and the bell resolves. */
-export function strike(state, card) {
+/** The sluice name, for the log and the announce line. */
+export function laneName(lane) {
+  return ['the first sluice', 'the middle sluice', 'the third sluice'][lane];
+}
+
+/** Adds one line to the duel log, keeping the last four. */
+function push(state, line) {
+  state.log.push(line);
+  if (state.log.length > 4) state.log.shift();
+}
+
+/** Queues `fn` to run after `delay` seconds of duel time. */
+function later(state, delay, fn) {
+  state.queue.push({ at: state.t + delay, fn });
+}
+
+/** A floating number over a sluice: the damage a card or a settled sluice dealt. */
+function float(state, lane, text, kind) {
+  state.floats.push({ lane, text, kind, life: 1.5 });
+}
+
+/** How much room a sluice has left for the player's cards. */
+export function roomFor(state, lane) {
+  return RULES.laneMax - state.you.played[lane].length;
+}
+
+/** Picks a hand card by its index; picking the same one again puts it back down. */
+export function pickCard(state, index) {
   if (state.phase !== PHASE.YOURS) return false;
-  const index = state.you.hand.findIndex((held) => held.id === card.id);
-  if (index < 0) return false;
-  state.you.hand.splice(index, 1);
-  state.you.spent.push(card);
-  state.yourPlay = card;
-  state.yourBanked = false;
-  if (card.cord === 'lantern') draw(state, 'you', RULES.draw);
-  resolve(state);
+  if (index < 0 || index >= state.you.hand.length) return false;
+  state.picked = state.picked === index ? null : index;
   return true;
 }
 
 /**
- * The player banks `card` instead: it still fights this bell at its printed number, but its cord is
- * silenced and the bank rises, which every Stone card reads. One bank a bell, two in a duel.
+ * Lays the picked card into `lane`. A LANTERN card draws a replacement as it lands, which is the
+ * one rule that pays for itself in the same bell.
  */
-export function bank(state, card) {
+export function placeCard(state, lane) {
   if (state.phase !== PHASE.YOURS) return false;
-  if (state.bankedThisBell || state.you.bank >= RULES.bankMax) return false;
-  const index = state.you.hand.findIndex((held) => held.id === card.id);
-  if (index < 0) return false;
-  state.you.hand.splice(index, 1);
-  state.you.spent.push(card);
-  state.you.bank += 1;
-  state.bankedThisBell = true;
-  state.yourPlay = card;
-  state.yourBanked = true;
-  note(state, `You bank ${card.number}: its cord is silent, and your Stone cards read +${state.you.bank}.`, 'you');
-  resolve(state);
+  if (state.picked === null) return false;
+  if (roomFor(state, lane) <= 0) return false;
+  const [card] = state.you.hand.splice(state.picked, 1);
+  state.you.played[lane].push(card);
+  state.picked = null;
+  state.fx.slide = 1;
+  if (card.suit === 'lantern') {
+    const [bonus] = drawCards(state.you.deck, 1);
+    if (bonus !== undefined) {
+      state.you.hand.push(bonus);
+      push(state, `${cardName(card)} lands in ${laneName(lane)} and draws ${cardName(bonus)}.`);
+    }
+  }
   return true;
 }
 
-/** The Keeper's answer to your card, resolved with the same rules your own card is. */
-function resolve(state) {
-  const result = clashBell(state.yourPlay, state.intent, {
-    you: state.yourBanked ? state.you.bank - 1 : state.you.bank,
-    keeper: state.intentBanked ? state.keeper.bank - 1 : state.keeper.bank,
+/** Takes the last card back out of a sluice, so a mislaid card costs nothing but the click. */
+export function recallCard(state, lane) {
+  if (state.phase !== PHASE.YOURS) return false;
+  const card = state.you.played[lane].pop();
+  if (card === undefined) return false;
+  state.you.hand.push(card);
+  state.fx.slide = 1;
+  return true;
+}
+
+/** True when the player has laid at least one card and may seal the gate. */
+export function canSeal(state) {
+  return state.phase === PHASE.YOURS && state.you.played.some((lane) => lane.length > 0);
+}
+
+/**
+ * Seals the gate: the player's stacks are fixed, and the Warden lays the plan it committed, one card
+ * per beat, each with its own number, so the turn is a sequence to read and not a single frame.
+ */
+export function sealGate(state) {
+  if (!canSeal(state)) return false;
+  state.picked = null;
+  state.phase = PHASE.WARDEN;
+  push(state, 'You seal the gate.');
+  const plays = state.plan.cards;
+  plays.forEach((play, index) => {
+    later(state, RULES.beat * (index + 1), () => {
+      state.it.played[play.lane].push(play.card);
+      state.fx.slide = 1;
+      float(state, play.lane, `+${stackPower(state.it.played[play.lane])}`, 'it');
+      push(state, `The Warden lays ${cardName(play.card)} in ${laneName(play.lane)}.`);
+      if (index === plays.length - 1) later(state, RULES.beat, () => beginSettle(state));
+    });
   });
-  state.result = result;
-  if (result.winner === 'you') {
-    state.keeper.root = Math.max(0, state.keeper.root - result.damage);
-    state.fx.hurt = { side: 'keeper', amount: result.damage, life: 1 };
-  } else if (result.winner === 'keeper') {
-    state.you.root = Math.max(0, state.you.root - result.damage);
-    state.fx.hurt = { side: 'you', amount: result.damage, life: 1 };
-    state.fx.shake = 0.35;
-  }
-  state.phase = PHASE.CLASH;
-  state.clock = RULES.clash;
-  state.fx.flip = RULES.flip;
-  state.fx.slide = SLIDE;
-  note(state, describe(result), result.winner === 'you' ? 'you' : result.winner === 'keeper' ? 'keeper' : 'plain');
+  if (plays.length === 0) later(state, RULES.beat, () => beginSettle(state));
+  return true;
 }
 
-/** The clash's one line, as the log and the screen reader both say it. */
-function describe(result) {
-  if (result.winner === 'tie') return `Dead bell at ${result.yourPower}: no damage either way.`;
-  const pierce = result.pierced ? ' (pierce +2)' : '';
-  const ward = result.warded ? ' (ward −2)' : '';
-  if (result.winner === 'you') return `Your ${result.yourPower} beats its ${result.itsPower}: ${result.damage} to the Keeper${pierce}${ward}.`;
-  return `Its ${result.itsPower} beats your ${result.yourPower}: ${result.damage} to your root${pierce}${ward}.`;
+/** Starts the settle: each sluice resolves in turn, with its damage number over the losing side. */
+function beginSettle(state) {
+  state.phase = PHASE.SETTLE;
+  [0, 1, 2].forEach((lane, index) => {
+    later(state, RULES.settle * (index + 1), () => resolveLane(state, lane));
+  });
+  later(state, RULES.settle * 4, () => endBell(state));
 }
 
-/** The Keeper commits its move for this bell: a card, and whether it banks it. */
-export function setIntent(state, card, banked) {
-  const owner = state.keeper;
-  if (card !== null) {
-    const index = owner.hand.findIndex((held) => held.id === card.id);
-    if (index >= 0) owner.hand.splice(index, 1);
-    owner.spent.push(card);
-    if (banked) owner.bank += 1;
-    if (card.cord === 'lantern' && !banked) draw(state, 'keeper', RULES.draw);
+/** Settles one sluice: the higher stack takes water from the other, and the board says how much. */
+function resolveLane(state, lane) {
+  const result = settleLane(state.you.played[lane], state.it.played[lane], lane === 1);
+  state.fx.settle = 1;
+  if (result.winner === 'you' && result.damage > 0) {
+    state.it.water = Math.max(0, state.it.water - result.damage);
+    state.bellDamage.you += result.damage;
+    float(state, lane, `${result.damage}`, 'hit');
+    state.fx.shake = 1;
+    push(state, `Your ${result.you} beats its ${result.it}: ${result.damage} water off the Warden.`);
+  } else if (result.winner === 'it' && result.youTake > 0) {
+    state.you.water = Math.max(0, state.you.water - result.youTake);
+    state.bellDamage.it += result.youTake;
+    float(state, lane, `${result.youTake}`, 'hurt');
+    state.fx.shake = 1;
+    push(state, `Its ${result.it} beats your ${result.you}: ${result.youTake} water from your gate.`);
+  } else if (result.winner === 'tie') {
+    push(state, `Both hold ${result.you} in ${laneName(lane)}: the sluice stands level.`);
   }
-  state.intent = card;
-  state.intentBanked = banked && card !== null;
 }
 
-/** Starts the next bell: both sides draw, the Keeper thinks again. */
-function nextBell(state) {
-  if (state.keeper.root <= 0) {
-    endDuel(state, 'you', 'root');
-    return;
-  }
-  if (state.you.root <= 0) {
-    endDuel(state, 'keeper', 'root');
-    return;
-  }
-  if (state.bell >= RULES.bellMax) {
-    if (state.you.root > state.keeper.root) endDuel(state, 'you', 'bells');
-    else endDuel(state, 'keeper', 'bells');
+/** Ends the bell: clears the sluices, checks the water, and deals the next bell or the result. */
+function endBell(state) {
+  state.you.played = [[], [], []];
+  state.it.played = [[], [], []];
+  state.plan = [];
+  if (state.you.water <= 0 || state.it.water <= 0 || state.bell >= RULES.bellMax) {
+    finish(state);
     return;
   }
   state.bell += 1;
-  state.intent = null;
-  state.intentBanked = false;
-  state.yourPlay = null;
-  state.yourBanked = false;
-  state.bankedThisBell = false;
-  state.result = null;
-  state.fx.hurt = null;
-  draw(state, 'you', 1);
-  draw(state, 'keeper', 1);
-  state.phase = PHASE.KEEPER;
-  state.clock = RULES.beat;
+  state.phase = PHASE.YOURS;
+  state.bellDamage = { you: 0, it: 0 };
+  dealBell(state);
 }
 
-/** Ends the duel with a winner and the reason, for the closing screen's one honest line. */
-function endDuel(state, winner, reason) {
+/** Decides the duel and holds the result the end screen reads. */
+function finish(state) {
   state.phase = PHASE.OVER;
-  state.clock = 0;
-  state.winner = winner;
-  state.reason = reason;
-  state.hint = winner === 'you' ? 'Press R to duel again.' : 'Press R to take the grove back.';
-  note(state, winner === 'you' ? 'The Keeper\'s root gives way.' : 'Your root gives way.', winner === 'you' ? 'you' : 'keeper');
+  const mine = state.you.water;
+  const theirs = state.it.water;
+  // Both gates can run dry in the same bell: then the side that took more water off the other that
+  // bell wins it, and an exact tie goes to the Warden, which is holding its own gate.
+  const swing = state.bellDamage.you - state.bellDamage.it;
+  const win = mine > theirs || (mine === theirs && swing > 0);
+  state.result = { win, draw: false, mine, theirs, bell: state.bell, swing };
+  push(state, win ? 'The Warden\u2019s gate is dry.' : 'Your gate is lost.');
 }
 
 /**
- * Steps the duel by one fixed step: the Keeper's beat, the flip of its card, the clash's own beat and
- * the settle between bells. Called with `choose` (the Keeper's mind) so the duel stays testable.
+ * Runs the clock forward by `dt` seconds: due beats fire, floating numbers age, and the small
+ * motions decay. The rules never read the wall clock, so the same seed always ends the same way.
  */
-export function advance(state, dt, choose) {
-  state.fx.shake = Math.max(0, state.fx.shake - dt);
-  state.fx.flip = Math.max(0, state.fx.flip - dt);
-  state.fx.slide = Math.max(0, state.fx.slide - dt);
-  state.fx.deal = Math.max(0, state.fx.deal - dt);
-  if (state.fx.hurt !== null) state.fx.hurt.life = Math.max(0, state.fx.hurt.life - dt / RULES.clash);
-  if (state.phase === PHASE.OVER) return state;
-  state.clock -= dt;
-  if (state.clock > 0) return state;
-
-  if (state.phase === PHASE.KEEPER) {
-    const move = choose(state);
-    setIntent(state, move.card, move.bank);
-    state.phase = PHASE.INTENT;
-    state.clock = RULES.flip;
-    return state;
-  }
-  if (state.phase === PHASE.INTENT) {
-    state.phase = PHASE.YOURS;
-    state.clock = 0;
-    state.hint = state.intentBanked
-      ? 'It banks: no cord, only its number. Answer it.'
-      : 'Its card is up. Click a card, then STRIKE it or BANK it.';
-    return state;
-  }
-  if (state.phase === PHASE.CLASH) {
-    state.phase = PHASE.SETTLE;
-    state.clock = RULES.settle;
-    return state;
-  }
-  if (state.phase === PHASE.SETTLE) {
-    nextBell(state);
-    return state;
-  }
-  return state;
+export function advance(state, dt) {
+  state.t += dt;
+  const due = state.queue.filter((item) => item.at <= state.t);
+  state.queue = state.queue.filter((item) => item.at > state.t);
+  for (const item of due) item.fn();
+  state.fx.slide = Math.max(0, state.fx.slide - dt * 2.6);
+  state.fx.settle = Math.max(0, state.fx.settle - dt * 1.7);
+  state.fx.shake = Math.max(0, state.fx.shake - dt * 2.2);
+  state.fx.deal = Math.max(0, state.fx.deal - dt * 1.8);
+  state.floats = state.floats.filter((item) => {
+    item.life -= dt;
+    return item.life > 0;
+  });
 }
 
-/** Runs the clock forward `seconds`, for the staged screenshots only. */
-export function advanceBy(state, seconds, choose) {
-  let left = seconds;
-  while (left > 0 && state.phase !== PHASE.OVER) {
-    advance(state, STEP, choose);
-    left -= STEP;
-  }
-  return state;
+/** True when the duel is waiting on the player, the only time a click on a card does anything. */
+export function yourTurn(state) {
+  return state.phase === PHASE.YOURS;
 }

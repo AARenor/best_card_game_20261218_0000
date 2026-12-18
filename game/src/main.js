@@ -1,243 +1,202 @@
-// Boot: reads ?shot and ?seed, sizes the canvas to the window at the 1280x800 table's aspect, runs
-// the fixed-step loop, and draws the screen the duel is in. With a shot query it draws one staged
-// frame and stops, so a screenshot is the same picture every time.
+// The page's own loop: fit the 1280x800 stage to the window, open a duel, route mouse and keys to
+// the rules, draw whichever screen is up, and honour ?shot=start|play|end&seed=N with a still frame
+// of the game's own code. Nothing here is loaded from anywhere but this folder.
 
-import { BEST_KEY, STEP, VIEW } from './config.js';
-import { advance, bank, createDuel, PHASE, strike } from './duel.js';
-import { chooseMove, intentLine } from './ai.js';
+import { STEP, VIEW } from './config.js';
+import { advance, createDuel, PHASE, pickCard, placeCard, recallCard, sealGate, yourTurn } from './duel.js';
 import { bindInput } from './input.js';
-import { drawEnd, drawTitle, startHit } from './screens.js';
-import { buttonAt, drawTable, handAt } from './table.js';
+import { drawEnd, drawTitle } from './screens.js';
+import { drawTable, handAt, laneAt, sealAt } from './table.js';
 import { stageShot } from './shots.js';
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const status = document.getElementById('status');
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seed = Number(params.get('seed') ?? '1') || 1;
+/** The live game: which screen is up, the duel, and where the pointer is. */
+const game = {
+  screen: 'title',
+  state: createDuel(1),
+  clock: 0,
+  shot: null,
+  view: { point: null, pressed: false },
+};
 
-let duel = null;
-let screen = 'title';
-let clock = 0;
-let best = readBest();
-
-/** What the pointer is doing: where it is, which hand card it is over, and which is chosen. */
-const view = { point: null, hover: -1, chosen: null, press: null, clock: 0 };
-
-/** Fits the canvas to the window at the table's aspect, drawing in table pixels. */
+/** Scales the fixed stage to the window, keeping its 16:10 shape and its crisp pixels. */
 function fit() {
   const scale = Math.min(window.innerWidth / VIEW.width, window.innerHeight / VIEW.height);
-  const w = Math.round(VIEW.width * scale);
-  const h = Math.round(VIEW.height * scale);
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  canvas.style.left = `${Math.round((window.innerWidth - w) / 2)}px`;
-  canvas.style.top = `${Math.round((window.innerHeight - h) / 2)}px`;
+  canvas.style.width = `${Math.round(VIEW.width * scale)}px`;
+  canvas.style.height = `${Math.round(VIEW.height * scale)}px`;
 }
 
-/** A fresh duel for the next seed in the sequence: the table always deals a new one. */
-function openDuel() {
-  const nextSeed = ((duel?.seed ?? seed) * 7 + 13) >>> 0 || 1;
-  duel = createDuel(nextSeed);
-  duel.titleFan = duel.you.hand.slice(0, 5);
-  screen = 'table';
-  view.chosen = null;
-  view.hover = -1;
-  announce(`Bell 1. The Keeper turns its card first: read it, then choose yours.`);
+/** Reads ?shot= and ?seed=, so a screenshot is the same frame on every machine. */
+function readQuery() {
+  const params = new URLSearchParams(window.location.search);
+  const shot = params.get('shot');
+  const seed = Number(params.get('seed') ?? '1');
+  return { shot: shot === 'start' || shot === 'play' || shot === 'end' ? shot : null, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 };
 }
 
-/** The best duel's margin, kept in this browser only. */
-function readBest() {
-  try {
-    return Number(window.localStorage.getItem(BEST_KEY) ?? '0') || 0;
-  } catch {
-    return 0;
+/** Speaks a line for a screen reader after each bell, so the game is playable without sight of it. */
+function announce(line) {
+  if (status !== null) status.textContent = line;
+}
+
+/** Opens a fresh duel and shows the table. */
+function openDuel(seed) {
+  game.state = createDuel(seed);
+  game.screen = 'table';
+  game.clock = 0;
+  announce(`Bell 1. Your gate holds ${game.state.you.water} water. The Warden shows ${game.state.surge === null ? 'nothing' : `a card for the middle sluice`}.`);
+}
+
+/** A click anywhere on the title or an ending: start, or start again. */
+function startFrom(point) {
+  if (game.screen === 'title' || game.screen === 'end') {
+    openDuel(Math.floor(Math.random() * 100000) + 1);
+    return true;
+  }
+  return false;
+}
+
+/** Lays the picked card into `lane`, if there is one and the sluice has room. */
+function lay(lane) {
+  if (lane === -1) return;
+  if (game.state.picked === null) return;
+  if (placeCard(game.state, lane)) {
+    announce(`Laid in the ${lane + 1} sluice. ${game.state.you.hand.length} cards in hand.`);
   }
 }
 
-/** Saves the margin of a won duel, if it beats the last one. */
-function saveBest(margin) {
-  if (margin <= best) return;
-  best = margin;
-  try {
-    window.localStorage.setItem(BEST_KEY, String(margin));
-  } catch {
-    // A browser with storage off still plays; the record just is not kept.
-  }
-}
-
-/** Says a line aloud for a screen reader, and nowhere else. */
-function announce(text) {
-  if (status !== null) status.textContent = text;
-}
-
-/** The chosen card, if the hand still holds it. */
-function chosenCard() {
-  if (view.chosen === null || duel === null) return null;
-  return duel.you.hand.find((card) => card.id === view.chosen.id) ?? null;
-}
-
-/** Plays the chosen card as a strike, when the duel is waiting on the player. */
-function doStrike() {
-  const card = chosenCard();
-  if (card === null || duel.phase !== PHASE.YOURS) return;
-  if (strike(duel, card)) {
-    view.chosen = null;
-    announce(bannerText());
-  }
-}
-
-/** Plays the chosen card as a bank, when a bank is still open this bell. */
-function doBank() {
-  const card = chosenCard();
-  if (card === null || duel.phase !== PHASE.YOURS) return;
-  if (bank(duel, card)) {
-    view.chosen = null;
-    announce(bannerText());
-  }
-}
-
-/** What the duel's own state says, for the reader and the page's status line. */
-function bannerText() {
-  if (duel.result === null) return duel.hint;
-  if (duel.result.winner === 'tie') return `Dead bell at ${duel.result.yourPower}.`;
-  if (duel.result.winner === 'you') return `${duel.result.damage} to the Keeper.`;
-  return `${duel.result.damage} to your root.`;
-}
-
-/** A click anywhere on the table: a card, a button, or nothing. */
+/** A click on the table: a hand card, a sluice, or the seal button. */
 function press(point) {
-  if (screen === 'title') {
-    if (startHit(point)) openDuel();
+  if (startFrom(point)) return;
+  if (game.screen !== 'table') return;
+  if (!yourTurn(game.state)) return;
+  if (sealAt(point)) {
+    if (sealGate(game.state)) announce('Gate sealed. The Warden answers.');
     return;
   }
-  if (screen === 'over') {
-    openDuel();
+  const card = handAt(point, game.state.you.hand.length);
+  if (card !== -1) {
+    pickCard(game.state, card);
     return;
   }
-  if (duel.phase !== PHASE.YOURS) return;
-  const button = buttonAt(point);
-  if (button === 'strike') {
-    view.press = 'strike';
-    doStrike();
-    return;
-  }
-  if (button === 'bank') {
-    view.press = 'bank';
-    doBank();
-    return;
-  }
-  const index = handAt(point, duel);
-  if (index >= 0) {
-    view.chosen = duel.you.hand[index];
-    announce(`Chosen ${view.chosen.cord} ${view.chosen.number}. Space strikes, B banks.`);
-  }
+  lay(laneAt(point));
 }
 
-/** The pointer moving: the hand card under it lifts, and the buttons stay honest. */
-function hover(point) {
-  if (screen !== 'table' || duel === null) {
-    view.hover = -1;
-    return;
-  }
-  view.hover = duel.phase === PHASE.YOURS ? handAt(point, duel) : -1;
-  canvas.style.cursor = view.hover >= 0 || buttonAt(point) !== null ? 'pointer' : 'default';
-}
-
-/** A key from the window: the duel's whole keyboard control. */
+/** A key from the window: numbers, Enter, Backspace, R and Escape. */
 function key(name) {
-  if (screen === 'title' || screen === 'over') {
-    if (name === 'Enter' || name === 'r' || name === 'R' || name === ' ') openDuel();
+  if (name === 'Enter' || name === ' ') {
+    if (game.screen === 'title') {
+      openDuel(Math.floor(Math.random() * 100000) + 1);
+      return;
+    }
+    if (game.screen === 'end') {
+      openDuel(Math.floor(Math.random() * 100000) + 1);
+      return;
+    }
+    if (sealGate(game.state)) announce('Gate sealed. The Warden answers.');
     return;
   }
   if (name === 'r' || name === 'R') {
-    openDuel();
+    openDuel(Math.floor(Math.random() * 100000) + 1);
     return;
   }
-  if (duel.phase !== PHASE.YOURS) return;
-  if (name >= '1' && name <= '6') {
-    const index = Number(name) - 1;
-    if (index < duel.you.hand.length) {
-      view.chosen = duel.you.hand[index];
-      announce(`Chosen ${view.chosen.cord} ${view.chosen.number}. Space strikes, B banks.`);
-    }
+  if (name === 'Escape') {
+    game.state.picked = null;
     return;
   }
-  if (name === ' ' || name === 'Enter') doStrike();
-  if (name === 'b' || name === 'B') doBank();
-  if (name === 'Escape') view.chosen = null;
+  if (game.screen !== 'table' || !yourTurn(game.state)) return;
+  if (name === 'Backspace') {
+    const lane = [2, 1, 0].find((index) => game.state.you.played[index].length > 0);
+    if (lane !== undefined) recallCard(game.state, lane);
+    return;
+  }
+  const digit = Number(name);
+  if (!Number.isInteger(digit) || digit < 1 || digit > 8) return;
+  // With a card picked, a digit names a sluice; with none, it picks the card of that number.
+  if (game.state.picked !== null && digit <= 3) {
+    lay(digit - 1);
+    return;
+  }
+  pickCard(game.state, digit - 1);
 }
 
-/** One frame: the clock, the Keeper's beats, then the screen the duel is in. */
+/** The frame: advance the clock, draw the screen that is up, and keep the status line current. */
 function frame(dt) {
-  view.clock += dt;
-  clock += dt;
-  if (duel !== null) {
-    if (screen === 'table') {
-      const before = duel.bell;
-      advance(duel, dt, chooseMove);
-      if (duel.phase === PHASE.OVER) {
-        screen = 'over';
-        clock = 0;
-        if (duel.winner === 'you') saveBest(duel.you.root - duel.keeper.root);
-        announce(duel.winner === 'you' ? 'The grove is yours.' : 'The grove closes.');
-      } else if (duel.bell !== before) {
-        view.chosen = null;
-        announce(`Bell ${duel.bell}. ${intentLine(duel)}`);
-      }
-    } else if (screen === 'over') {
-      duel.clock = clock;
+  game.clock += dt;
+  if (game.screen === 'table') {
+    const before = game.state.you.water + game.state.it.water;
+    advance(game.state, dt);
+    if (game.state.phase === PHASE.OVER) {
+      game.screen = 'end';
+      game.clock = 0;
+      announce(game.state.result !== null && game.state.result.win ? 'Victory. The gate holds.' : 'Defeat. Your gate is lost.');
+      return;
     }
+    const after = game.state.you.water + game.state.it.water;
+    if (after !== before) announce(`Water: yours ${game.state.you.water}, the Warden ${game.state.it.water}.`);
   }
-  if (screen === 'title') drawTitle(ctx, duel, view);
-  else if (screen === 'over') drawEnd(ctx, duel, duel.winner === 'you');
-  else drawTable(ctx, duel, view);
-  document.body.dataset.screen = screen;
 }
 
-/** The loop: a fixed step of 1/60 s, so the duel runs the same on every machine. */
-let last = performance.now();
-let carry = 0;
-function loop(now) {
-  const elapsed = Math.min(0.25, (now - last) / 1000);
-  last = now;
-  carry += elapsed;
-  while (carry >= STEP) {
-    frame(STEP);
-    carry -= STEP;
+/** Draws the current screen. */
+function draw() {
+  if (game.screen === 'title') {
+    drawTitle(ctx, game.state, game.clock);
+    return;
   }
-  window.requestAnimationFrame(loop);
+  if (game.screen === 'end') {
+    drawEnd(ctx, game.state, game.state.result !== null && game.state.result.win, game.clock);
+    return;
+  }
+  drawTable(ctx, game.state, game.view);
 }
 
-/** Draws the staged frame behind a shot query once, at full size, and stops the loop. */
+/** A still frame for a screenshot: staged from the same rules, then drawn once and left standing. */
 function drawShot() {
-  const staged = stageShot(shot === 'start' ? 'start' : shot === 'end' ? 'end' : 'play', seed);
-  duel = staged.state;
-  screen = staged.screen;
-  clock = staged.clock;
-  if (screen === 'table') {
-    view.chosen = duel.yourPlay;
-    drawTable(ctx, duel, view);
-  } else if (screen === 'over') {
-    duel.clock = 2.2;
-    drawEnd(ctx, duel, duel.winner === 'you');
-  } else {
-    view.clock = 1.4;
-    drawTitle(ctx, duel, view);
-  }
-  document.body.dataset.shotReady = '1';
+  const { shot, seed } = readQuery();
+  const staged = stageShot(shot ?? 'play', seed);
+  game.screen = staged.screen;
+  game.state = staged.state;
+  game.clock = staged.clock;
+  game.shot = shot ?? 'play';
+  draw();
+  // Two frames so the fonts and the first paint have settled before the still is taken.
+  requestAnimationFrame(() => {
+    draw();
+    document.body.dataset.shotReady = '1';
+  });
+}
+
+let last = 0;
+function loop(now) {
+  const dt = last === 0 ? STEP : Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (game.shot === null) frame(dt);
+  draw();
+  requestAnimationFrame(loop);
 }
 
 fit();
 window.addEventListener('resize', fit);
-duel = createDuel(seed);
-duel.titleFan = duel.you.hand.slice(0, 5);
-bindInput(canvas, view, { press, hover, key, cancel: () => { view.chosen = null; } });
-
-if (shot !== null) {
+bindInput(canvas, game.view, { press, hover: () => {}, cancel: () => { game.state.picked = null; }, key });
+// A read-only window onto the live duel, so the game can be played and checked from a script
+// (headless Chrome over CDP) as well as by hand. It exposes state and nothing that changes it.
+window.tidegate = () => ({
+  screen: game.screen,
+  phase: game.state.phase,
+  bell: game.state.bell,
+  water: game.state.you.water,
+  itsWater: game.state.it.water,
+  hand: game.state.you.hand.map((card) => `${card.suit}${card.value}`),
+  picked: game.state.picked,
+  lanes: game.state.you.played.map((lane) => lane.map((card) => `${card.suit}${card.value}`)),
+  result: game.state.result,
+});
+if (readQuery().shot !== null) {
   drawShot();
 } else {
-  window.requestAnimationFrame(loop);
+  game.state.titleFan = game.state.you.hand.slice(0, 5);
+  requestAnimationFrame(loop);
 }
