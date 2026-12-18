@@ -85,12 +85,16 @@ export function stageShot(name, seed) {
     return { screen: 'table', duel };
   }
   if (name === 'end') {
-    playRounds(duel, bestSet, RULES.roundsMax);
+    // The cover's own contest played out, so the closing book shows two real totals, not a whitewash.
+    playRounds(duel, contestSet, RULES.roundsMax);
     runUntil(duel, PHASE.over, 4000);
     return { screen: 'end', duel };
   }
   if (name === 'loss') {
-    playRounds(duel, weakSet, RULES.roundsMax);
+    // The Assayer wins the first weighing and then runs out of weight: a real 6-to-16 defeat, so the
+    // closing book has a mark on both sides of the beam.
+    const weakContest = (state) => (state.round === 1 ? bestSet(state) : weakSet(state));
+    playRounds(duel, weakContest, RULES.roundsMax);
     runUntil(duel, PHASE.over, 4000);
     return { screen: 'end', duel };
   }
