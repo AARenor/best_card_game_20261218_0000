@@ -1,5 +1,5 @@
 // The table, painted: the assay office wall, the brass balance that tilts, the stamped ingots, the
-// Factor's intent panel and the Assayer's hand. Everything is drawn into one 1280x800 canvas with
+// Factor's intent panel and the Assayer's hand. Everything is drawn into one 1280x640 canvas with
 // flat shapes and gradients, so a frame is the same picture on any machine and needs no assets.
 // The judge sees this shrunk to 768 pixels wide, so every label is drawn large enough to survive it.
 import { LAYOUT, ORES, PALETTE, RULES, VIEW } from './config.js';
@@ -92,7 +92,7 @@ export function glyph(ctx, kind, x, y, size, colour) {
 function panel(ctx, x, y, w, h, edge) {
   ctx.save();
   roundRect(ctx, x, y, w, h, 10);
-  ctx.fillStyle = 'rgba(8, 16, 14, 0.82)';
+  ctx.fillStyle = 'rgba(8, 16, 14, 0.84)';
   ctx.fill();
   ctx.strokeStyle = edge;
   ctx.lineWidth = 1.6;
@@ -109,9 +109,9 @@ export function paintRoom(ctx, time) {
   ctx.fillStyle = wall;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 
-  const lamp = ctx.createRadialGradient(640, 250, 40, 640, 250, 640);
-  lamp.addColorStop(0, 'rgba(242, 201, 138, 0.22)');
-  lamp.addColorStop(0.45, 'rgba(226, 168, 96, 0.08)');
+  const lamp = ctx.createRadialGradient(640, 200, 40, 640, 200, 540);
+  lamp.addColorStop(0, 'rgba(242, 201, 138, 0.24)');
+  lamp.addColorStop(0.45, 'rgba(226, 168, 96, 0.09)');
   lamp.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = lamp;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
@@ -120,7 +120,7 @@ export function paintRoom(ctx, time) {
   ctx.globalAlpha = 0.06;
   ctx.strokeStyle = PALETTE.brassPale;
   ctx.lineWidth = 1;
-  for (let y = 96; y < 520; y += 34) {
+  for (let y = 66; y < 400; y += 28) {
     ctx.beginPath();
     ctx.moveTo(0, y + Math.sin((y + time * 4) * 0.02) * 2);
     ctx.lineTo(VIEW.width, y + Math.cos(y * 0.02) * 2);
@@ -128,41 +128,41 @@ export function paintRoom(ctx, time) {
   }
   ctx.restore();
 
-  const bench = ctx.createLinearGradient(0, 520, 0, VIEW.height);
+  const bench = ctx.createLinearGradient(0, 412, 0, VIEW.height);
   bench.addColorStop(0, PALETTE.benchLit);
   bench.addColorStop(0.35, PALETTE.bench);
   bench.addColorStop(1, '#180e09');
   ctx.fillStyle = bench;
-  ctx.fillRect(0, 520, VIEW.width, VIEW.height - 520);
+  ctx.fillRect(0, 412, VIEW.width, VIEW.height - 412);
   ctx.fillStyle = 'rgba(230, 180, 92, 0.34)';
-  ctx.fillRect(0, 518, VIEW.width, 2);
+  ctx.fillRect(0, 410, VIEW.width, 2);
 }
 
 /** The header: the office's name on the left, the round and whose decision in the middle. */
 export function paintHeader(ctx, duel) {
   ctx.save();
-  ctx.fillStyle = 'rgba(4, 9, 8, 0.62)';
-  ctx.fillRect(0, 0, VIEW.width, 54);
-  ctx.fillStyle = 'rgba(230, 180, 92, 0.26)';
-  ctx.fillRect(0, 53, VIEW.width, 1.5);
+  ctx.fillStyle = 'rgba(4, 9, 8, 0.64)';
+  ctx.fillRect(0, 0, VIEW.width, 46);
+  ctx.fillStyle = 'rgba(230, 180, 92, 0.28)';
+  ctx.fillRect(0, 45, VIEW.width, 1.5);
   ctx.restore();
-  smallCaps(ctx, 'THE ASSAY OFFICE', 40, 37, 25, PALETTE.brassPale, 3.4);
-  smallCaps(ctx, `ROUND ${duel.round} OF ${RULES.roundsMax}`, 424, 36, 21, PALETTE.lamp, 2.6);
-  smallCaps(ctx, turnWord(duel), 664, 36, 21, PALETTE.you, 2.6);
+  smallCaps(ctx, 'THE ASSAY OFFICE', 24, 32, 24, PALETTE.brassPale, 3.2);
+  smallCaps(ctx, `ROUND ${duel.round} OF ${RULES.roundsMax}`, 392, 31, 21, PALETTE.lamp, 2.4);
+  smallCaps(ctx, turnWord(duel), 620, 31, 21, PALETTE.you, 2.4);
   if (duel.doubleRound) {
-    const w = 262;
-    const x = VIEW.width - w - 40;
+    const w = 258;
+    const x = VIEW.width - w - 24;
     ctx.save();
-    roundRect(ctx, x, 11, w, 32, 6);
-    ctx.fillStyle = 'rgba(217, 119, 74, 0.26)';
+    roundRect(ctx, x, 8, w, 30, 6);
+    ctx.fillStyle = 'rgba(217, 119, 74, 0.28)';
     ctx.fill();
     ctx.strokeStyle = PALETTE.copper;
     ctx.lineWidth = 1.6;
     ctx.stroke();
     ctx.restore();
-    smallCaps(ctx, 'DOUBLE WEIGHING', x + w / 2, 34, 19, PALETTE.copper, 2.2, 'center');
+    smallCaps(ctx, 'DOUBLE WEIGHING', x + w / 2, 30, 19, PALETTE.copper, 2.2, 'center');
   } else {
-    smallCaps(ctx, `FIRST TO ${RULES.marksToWin} MARKS`, VIEW.width - 40, 35, 19, 'rgba(242,228,196,0.68)', 2.2, 'right');
+    smallCaps(ctx, `FIRST TO ${RULES.marksToWin} MARKS`, VIEW.width - 24, 31, 19, 'rgba(242,228,196,0.68)', 2.2, 'right');
   }
 }
 
@@ -171,18 +171,18 @@ export function paintPan(ctx, cards, cx, cy, scale, highlight) {
   if (cards.length === 0) {
     ctx.save();
     ctx.setLineDash([6, 7]);
-    ctx.strokeStyle = 'rgba(242, 228, 196, 0.22)';
+    ctx.strokeStyle = 'rgba(242, 228, 196, 0.24)';
     ctx.lineWidth = 1.6;
-    roundRect(ctx, cx - 48 * scale, cy - 54 * scale, 96 * scale, 108 * scale, 8);
+    roundRect(ctx, cx - 44 * scale, cy - 44 * scale, 88 * scale, 88 * scale, 8);
     ctx.stroke();
     ctx.restore();
-    smallCaps(ctx, 'EMPTY', cx, cy + 6 * scale, 16 * scale, 'rgba(242,228,196,0.34)', 2.2, 'center');
+    smallCaps(ctx, 'EMPTY', cx, cy + 6 * scale, 16 * scale, 'rgba(242,228,196,0.36)', 2.2, 'center');
     return;
   }
-  const step = cards.length === 1 ? 0 : Math.min(62 * scale, 150 * scale / (cards.length - 1));
+  const step = cards.length === 1 ? 0 : Math.min(58 * scale, 142 * scale / (cards.length - 1));
   const start = cx - step * (cards.length - 1) / 2;
   cards.forEach((card, index) => {
-    paintIngot(ctx, card, start + step * index, cy, 92 * scale, 112 * scale, {
+    paintIngot(ctx, card, start + step * index, cy, 88 * scale, 96 * scale, {
       lift: highlight === card.id ? 6 : 0,
       dim: false,
       tilt: (index - (cards.length - 1) / 2) * 0.05,
@@ -195,14 +195,14 @@ export function paintIngot(ctx, card, cx, cy, w, h, opts) {
   const lift = opts?.lift ?? 0;
   const dim = opts?.dim ?? false;
   const tilt = opts?.tilt ?? 0;
-  const top = h * 0.12;
+  const top = h * 0.13;
   ctx.save();
   ctx.translate(cx, cy - lift);
   ctx.rotate(tilt);
   ctx.globalAlpha = dim ? 0.45 : 1;
 
   ctx.save();
-  ctx.translate(3, 7);
+  ctx.translate(3, 6);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.beginPath();
   ctx.moveTo(-w / 2 + top, -h / 2);
@@ -213,11 +213,11 @@ export function paintIngot(ctx, card, cx, cy, w, h, opts) {
   ctx.fill();
   ctx.restore();
 
-  // The stamped face: the ore's deep colour at the foot, its mid tone at the crown, so a cream
-  // numeral laid over it keeps its contrast all the way down the card.
+  // The stamped face: the ore's mid tone at the crown, its deep tone and then near-black at the
+  // foot, so a cream numeral laid over it keeps its contrast all the way down the card.
   const body = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
   body.addColorStop(0, card.mid);
-  body.addColorStop(0.30, card.deep);
+  body.addColorStop(0.34, card.deep);
   body.addColorStop(1, '#0e1512');
   ctx.beginPath();
   ctx.moveTo(-w / 2 + top, -h / 2);
@@ -228,7 +228,7 @@ export function paintIngot(ctx, card, cx, cy, w, h, opts) {
   ctx.fillStyle = body;
   ctx.fill();
   ctx.strokeStyle = card.light;
-  ctx.lineWidth = Math.max(2, w * 0.018);
+  ctx.lineWidth = Math.max(2, w * 0.019);
   ctx.stroke();
 
   // The top bevel: one bright strip along the crown, the light catching the stamped edge.
@@ -238,26 +238,25 @@ export function paintIngot(ctx, card, cx, cy, w, h, opts) {
   ctx.beginPath();
   ctx.moveTo(-w / 2 + top, -h / 2);
   ctx.lineTo(w / 2 - top, -h / 2);
-  ctx.lineTo(w / 2 - top * 0.4, -h / 2 + h * 0.10);
-  ctx.lineTo(-w / 2 + top * 0.4, -h / 2 + h * 0.10);
+  ctx.lineTo(w / 2 - top * 0.4, -h / 2 + h * 0.11);
+  ctx.lineTo(-w / 2 + top * 0.4, -h / 2 + h * 0.11);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  const stamp = 'rgba(255, 248, 232, 0.97)';
-  smallCaps(ctx, card.name, 0, -h / 2 + h * 0.225, Math.max(12, w * 0.150), card.light, Math.max(1, w * 0.024), 'center');
+  smallCaps(ctx, card.name, 0, -h / 2 + h * 0.22, Math.max(11, Math.min(w * 0.145, h * 0.16)), card.light, Math.max(1, w * 0.024), 'center');
 
   ctx.save();
-  ctx.font = `700 ${Math.round(w * 0.66)}px "Trebuchet MS", "Segoe UI", sans-serif`;
+  ctx.font = `700 ${Math.round(Math.min(w * 0.72, h * 0.66))}px "Trebuchet MS", "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.fillText(String(card.value), 2, h * 0.10 + 3);
-  ctx.fillStyle = stamp;
-  ctx.fillText(String(card.value), 0, h * 0.10);
+  ctx.fillText(String(card.value), 2, h * 0.11 + 3);
+  ctx.fillStyle = 'rgba(255, 248, 232, 0.98)';
+  ctx.fillText(String(card.value), 0, h * 0.11);
   ctx.restore();
 
-  glyph(ctx, card.glyph, -w * 0.30, h * 0.30, Math.max(10, w * 0.13), card.light);
+  glyph(ctx, card.glyph, -w * 0.31, h * 0.29, Math.max(10, w * 0.14), card.light);
   ctx.restore();
 }
 
@@ -343,17 +342,17 @@ export function paintBalance(ctx, duel) {
     ctx.stroke();
     ctx.restore();
 
-    paintPan(ctx, pan.cards, pan.x, dishY - 58, 0.96, duel.hovered);
+    paintPan(ctx, pan.cards, pan.x, dishY - 48, 0.94, duel.hovered);
 
     const colour = pan.side === 'you' ? PALETTE.you : PALETTE.rival;
     ctx.save();
-    ctx.font = `700 62px "Trebuchet MS", "Segoe UI", sans-serif`;
+    ctx.font = `700 58px "Trebuchet MS", "Segoe UI", sans-serif`;
     ctx.fillStyle = colour;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(String(pan.total), pan.x, dishY + 66);
+    ctx.fillText(String(pan.total), pan.x, dishY + 62);
     ctx.restore();
-    smallCaps(ctx, pan.label, pan.x, dishY + 94, 17, 'rgba(242,228,196,0.80)', 2.4, 'center');
+    smallCaps(ctx, pan.label, pan.x, dishY + 88, 17, 'rgba(242,228,196,0.82)', 2.4, 'center');
   }
 }
 
@@ -361,36 +360,36 @@ export function paintBalance(ctx, duel) {
 export function paintBook(ctx, duel) {
   const box = LAYOUT.book;
   panel(ctx, box.x, box.y, box.w, box.h, 'rgba(230,180,92,0.32)');
-  smallCaps(ctx, 'THE BOOK', box.x + 20, box.y + 34, 19, PALETTE.brassPale, 2.8);
-  smallCaps(ctx, 'MARKS BANKED', box.x + 20, box.y + 56, 14, 'rgba(242,228,196,0.48)', 1.8);
+  smallCaps(ctx, 'THE BOOK', box.x + 18, box.y + 32, 19, PALETTE.brassPale, 2.8);
+  smallCaps(ctx, 'MARKS BANKED', box.x + 18, box.y + 50, 14, 'rgba(242,228,196,0.48)', 1.8);
 
-  smallCaps(ctx, 'YOU', box.x + 20, box.y + 82, 13, 'rgba(132,220,198,0.78)', 1.6);
-  smallCaps(ctx, 'VANE', box.x + 152, box.y + 82, 13, 'rgba(224,138,106,0.78)', 1.6);
+  smallCaps(ctx, 'YOU', box.x + 18, box.y + 76, 14, 'rgba(132,220,198,0.80)', 1.8);
+  smallCaps(ctx, 'VANE', box.x + 146, box.y + 76, 14, 'rgba(224,138,106,0.80)', 1.8);
   ctx.save();
-  ctx.font = `700 58px "Trebuchet MS", "Segoe UI", sans-serif`;
+  ctx.font = `700 54px "Trebuchet MS", "Segoe UI", sans-serif`;
   ctx.fillStyle = PALETTE.you;
-  ctx.fillText(String(duel.marks.you), box.x + 20, box.y + 140);
+  ctx.fillText(String(duel.marks.you), box.x + 18, box.y + 130);
   ctx.fillStyle = 'rgba(242,228,196,0.32)';
-  ctx.fillText('/', box.x + 116, box.y + 138);
+  ctx.fillText('/', box.x + 110, box.y + 128);
   ctx.fillStyle = PALETTE.rival;
-  ctx.fillText(String(duel.marks.rival), box.x + 152, box.y + 140);
+  ctx.fillText(String(duel.marks.rival), box.x + 146, box.y + 130);
   ctx.restore();
 
   ctx.save();
   ctx.fillStyle = 'rgba(242,228,196,0.14)';
-  ctx.fillRect(box.x + 20, box.y + 156, box.w - 40, 1);
+  ctx.fillRect(box.x + 18, box.y + 142, box.w - 36, 1);
   ctx.restore();
 
   for (let i = 0; i < RULES.roundsMax; i += 1) {
-    const y = box.y + 182 + i * 20;
+    const y = box.y + 164 + i * 17;
     const entry = duel.roundMarks[i];
-    smallCaps(ctx, `ROUND ${i + 1}`, box.x + 20, y, 15, 'rgba(242,228,196,0.48)', 1.6);
+    smallCaps(ctx, `ROUND ${i + 1}`, box.x + 18, y, 14, 'rgba(242,228,196,0.48)', 1.6);
     if (entry === undefined) {
-      smallCaps(ctx, duel.round === i + 1 ? 'WEIGHING' : '—', box.x + box.w - 20, y, 15,
+      smallCaps(ctx, duel.round === i + 1 ? 'WEIGHING' : '—', box.x + box.w - 18, y, 14,
         duel.round === i + 1 ? PALETTE.lamp : 'rgba(242,228,196,0.22)', 1.6, 'right');
     } else {
       const colour = entry.winner === 'you' ? PALETTE.you : entry.winner === 'rival' ? PALETTE.rival : 'rgba(242,228,196,0.55)';
-      smallCaps(ctx, `${entry.winner === 'level' ? 'LEVEL' : `+${entry.marks}`}`, box.x + box.w - 20, y, 16, colour, 1.6, 'right');
+      smallCaps(ctx, `${entry.winner === 'level' ? 'LEVEL' : `+${entry.marks}`}`, box.x + box.w - 18, y, 15, colour, 1.6, 'right');
     }
   }
 }
@@ -399,13 +398,13 @@ export function paintBook(ctx, duel) {
 export function paintWeighPanel(ctx, duel) {
   const box = LAYOUT.weigh;
   panel(ctx, box.x, box.y, box.w, box.h, 'rgba(230,180,92,0.32)');
-  smallCaps(ctx, 'THE WEIGHING', box.x + 20, box.y + 34, 19, PALETTE.brassPale, 2.8);
+  smallCaps(ctx, 'THE WEIGHING', box.x + 18, box.y + 32, 19, PALETTE.brassPale, 2.8);
 
   const result = duel.result;
   if (result === null) {
-    smallCaps(ctx, 'LAY YOUR INGOTS,', box.x + 20, box.y + 74, 17, 'rgba(242,228,196,0.60)', 1.6);
-    smallCaps(ctx, 'THEN WEIGH THE PAN.', box.x + 20, box.y + 100, 17, 'rgba(242,228,196,0.60)', 1.6);
-    smallCaps(ctx, 'PAIR +3  ·  RUN +4', box.x + 20, box.y + 146, 15, 'rgba(242,228,196,0.38)', 1.4);
+    smallCaps(ctx, 'LAY YOUR INGOTS,', box.x + 18, box.y + 68, 17, 'rgba(242,228,196,0.62)', 1.6);
+    smallCaps(ctx, 'THEN WEIGH THE PAN.', box.x + 18, box.y + 92, 17, 'rgba(242,228,196,0.62)', 1.6);
+    smallCaps(ctx, 'PAIR +3  ·  RUN +4', box.x + 18, box.y + 132, 15, 'rgba(242,228,196,0.40)', 1.4);
     return;
   }
 
@@ -414,36 +413,36 @@ export function paintWeighPanel(ctx, duel) {
     { label: "VANE'S PAN", value: result.rivalTotal, colour: PALETTE.rival },
   ];
   rows.forEach((row, index) => {
-    const y = box.y + 72 + index * 32;
-    smallCaps(ctx, row.label, box.x + 20, y, 15, 'rgba(242,228,196,0.60)', 1.6);
-    smallCaps(ctx, String(row.value), box.x + box.w - 20, y, 24, row.colour, 1.2, 'right');
+    const y = box.y + 66 + index * 28;
+    smallCaps(ctx, row.label, box.x + 18, y, 15, 'rgba(242,228,196,0.62)', 1.6);
+    smallCaps(ctx, String(row.value), box.x + box.w - 18, y, 22, row.colour, 1.2, 'right');
   });
 
   ctx.save();
   ctx.fillStyle = 'rgba(242,228,196,0.14)';
-  ctx.fillRect(box.x + 20, box.y + 146, box.w - 40, 1);
+  ctx.fillRect(box.x + 18, box.y + 124, box.w - 36, 1);
   ctx.restore();
 
   const lines = [...result.yours.lines, ...(result.theirs.slag > 0 ? [{ text: `THEIR SLAG -${result.theirs.slag * RULES.slagCut}` }] : [])];
-  lines.slice(0, 4).forEach((entry, index) => {
-    smallCaps(ctx, entry.text, box.x + 20, box.y + 172 + index * 21, 14, 'rgba(242,228,196,0.54)', 1.2);
+  lines.slice(0, 3).forEach((entry, index) => {
+    smallCaps(ctx, entry.text, box.x + 18, box.y + 146 + index * 18, 13, 'rgba(242,228,196,0.56)', 1.2);
   });
 
   const verdict = result.winner === 'you' ? `YOU BANK ${result.marks}` : result.winner === 'rival' ? `VANE BANKS ${result.marks}` : 'THE BEAM HOLDS LEVEL';
   const colour = result.winner === 'you' ? PALETTE.you : result.winner === 'rival' ? PALETTE.rival : PALETTE.lamp;
-  smallCaps(ctx, verdict, box.x + 20, box.y + box.h - 18, 20, colour, 2);
+  smallCaps(ctx, verdict, box.x + 18, box.y + box.h - 14, 18, colour, 1.8);
 }
 
 /** The Factor's intent: its committed sentence in one line, with its read of your pan. */
 export function paintIntent(ctx, duel) {
   const box = LAYOUT.intent;
   panel(ctx, box.x, box.y, box.w, box.h, 'rgba(224, 138, 106, 0.46)');
-  smallCaps(ctx, 'VANE INTENDS', box.x + 20, box.y + 39, 19, PALETTE.rival, 2.4);
+  smallCaps(ctx, 'VANE INTENDS', box.x + 18, box.y + 35, 19, PALETTE.rival, 2.4);
   const said = duel.phase === 'deal' ? 'The Factor sorts its hand and says nothing yet.' : duel.vaneSaid;
   const readWidth = duel.vaneRead.length > 0 ? 250 : 0;
-  fitLine(ctx, said, box.x + 196, box.y + 40, 24, PALETTE.parchment, 500, 'left', box.w - 216 - readWidth);
+  fitLine(ctx, said, box.x + 190, box.y + 36, 23, PALETTE.parchment, 500, 'left', box.w - 210 - readWidth);
   if (duel.vaneRead.length > 0) {
-    line(ctx, duel.vaneRead, box.x + box.w - 20, box.y + 39, 17, 'rgba(242,228,196,0.62)', 400, 'right');
+    line(ctx, duel.vaneRead, box.x + box.w - 18, box.y + 35, 17, 'rgba(242,228,196,0.64)', 400, 'right');
   }
 }
 
@@ -455,16 +454,16 @@ export function paintLegend(ctx, y) {
     { text: 'FLUX WEIGHS LIGHTEST TWICE', ore: ORES[1] },
     { text: 'SLAG CUTS 2', ore: ORES[2] },
   ];
-  let x = 44;
-  smallCaps(ctx, 'RULES OF THE PAN', x, y, 15, 'rgba(242,228,196,0.46)', 2.2);
-  x += 206;
+  let x = 28;
+  smallCaps(ctx, 'RULES OF THE PAN', x, y, 14, 'rgba(242,228,196,0.48)', 2.2);
+  x += 196;
   for (const chip of chips) {
     if (chip.ore !== null) {
       glyph(ctx, chip.ore.glyph, x + 6, y - 5, 15, chip.ore.light);
       x += 22;
     }
     const colour = chip.ore === null ? PALETTE.brassPale : chip.ore.light;
-    x += smallCaps(ctx, chip.text, x, y, 16, colour, 1.7) + 34;
+    x += smallCaps(ctx, chip.text, x, y, 15, colour, 1.7) + 32;
   }
 }
 
@@ -475,7 +474,7 @@ export function paintHand(ctx, duel) {
     const x = left + index * (card.w + gap) + card.w / 2;
     const laid = duel.laid.some((entry) => entry.id === held.id);
     const isHover = duel.hovered === held.id;
-    paintIngot(ctx, held, x, y + card.h / 2 - (laid ? 14 : 0), card.w, card.h, {
+    paintIngot(ctx, held, x, y + card.h / 2 - (laid ? 10 : 0), card.w, card.h, {
       lift: isHover ? 8 : 0,
       dim: !laid && duel.laid.length >= RULES.playMax && duel.phase === 'choose',
     });
@@ -483,12 +482,12 @@ export function paintHand(ctx, duel) {
       ctx.save();
       ctx.strokeStyle = PALETTE.you;
       ctx.lineWidth = 3.5;
-      const top = y + card.h / 2 - 14;
+      const top = y + card.h / 2 - 10;
       roundRect(ctx, x - card.w / 2 - 3, top - card.h / 2 - 3, card.w + 6, card.h + 6, 9);
       ctx.stroke();
       ctx.restore();
     }
-    smallCaps(ctx, String(index + 1), x - card.w / 2 + 14, y + card.h - 9, 15, 'rgba(12,18,15,0.45)', 1);
+    smallCaps(ctx, String(index + 1), x - card.w / 2 + 14, y + card.h - 8, 13, 'rgba(255,248,232,0.42)', 1);
   });
 }
 
@@ -516,28 +515,27 @@ export function paintAction(ctx, duel, pulse) {
 
   const ink = live && ready ? '#1b1206' : 'rgba(242,228,196,0.58)';
   const cx = box.x + box.w / 2;
-  smallCaps(ctx, live ? 'WEIGH' : 'THE BEAM', cx, box.y + 56, 25, ink, 2.6, 'center');
-  smallCaps(ctx, live ? 'THE PAN' : 'IS MOVING', cx, box.y + 86, 25, ink, 2.6, 'center');
-  smallCaps(ctx, live ? 'CLICK OR SPACE' : 'WAIT', cx, box.y + 120, 15, ink, 1.8, 'center');
-  smallCaps(ctx, `${duel.laid.length} OF ${RULES.playMax} LAID`, cx, box.y + 150, 15, ink, 1.6, 'center');
+  smallCaps(ctx, live ? 'WEIGH' : 'THE BEAM', cx, box.y + 36, 24, ink, 2.6, 'center');
+  smallCaps(ctx, live ? 'THE PAN' : 'IS MOVING', cx, box.y + 63, 24, ink, 2.6, 'center');
+  smallCaps(ctx, live ? 'CLICK OR SPACE' : 'WAIT', cx, box.y + 88, 14, ink, 1.8, 'center');
 }
 
 /** The Factor's band: its name and marks on the left, its face-up hand laid across the rest. */
 export function paintRival(ctx, duel) {
   const { y, h, card, gap, handX } = LAYOUT.rival;
-  panel(ctx, 24, y, VIEW.width - 48, h, 'rgba(224, 138, 106, 0.30)');
+  panel(ctx, 20, y, VIEW.width - 40, h, 'rgba(224, 138, 106, 0.30)');
 
-  smallCaps(ctx, 'FACTOR VANE', 44, y + 36, 26, PALETTE.rival, 3);
-  smallCaps(ctx, 'HAND FACE UP', 44, y + 62, 14, 'rgba(242,228,196,0.60)', 1.8);
+  smallCaps(ctx, 'FACTOR VANE', 38, y + 32, 25, PALETTE.rival, 3);
+  smallCaps(ctx, 'HAND FACE UP', 38, y + 56, 15, 'rgba(242,228,196,0.62)', 2);
   ctx.save();
-  ctx.font = `700 56px "Trebuchet MS", "Segoe UI", sans-serif`;
+  ctx.font = `700 52px "Trebuchet MS", "Segoe UI", sans-serif`;
   ctx.fillStyle = PALETTE.rival;
-  ctx.fillText(String(duel.marks.rival), 44, y + 122);
+  ctx.fillText(String(duel.marks.rival), 38, y + 112);
   ctx.restore();
-  smallCaps(ctx, 'MARKS', 44 + String(duel.marks.rival).length * 30, y + 120, 15, 'rgba(242,228,196,0.56)', 2);
+  smallCaps(ctx, 'MARKS', 38 + String(duel.marks.rival).length * 28, y + 110, 15, 'rgba(242,228,196,0.58)', 2);
 
   const shown = duel.phase === 'deal' ? [] : duel.vaneHand.filter((held) => !duel.vaneLaid.some((laid) => laid.id === held.id));
-  const width = VIEW.width - handX - 44;
+  const width = VIEW.width - handX - 38;
   const step = Math.min(card.w + gap, width / RULES.handMax);
   for (let i = 0; i < RULES.handMax; i += 1) {
     const x = handX + i * step + card.w / 2;
@@ -547,11 +545,11 @@ export function paintRival(ctx, duel) {
       ctx.setLineDash([5, 7]);
       ctx.strokeStyle = 'rgba(242,228,196,0.15)';
       ctx.lineWidth = 1.4;
-      roundRect(ctx, x - card.w / 2, y + 5, card.w, card.h, 8);
+      roundRect(ctx, x - card.w / 2, y + 3, card.w, card.h, 8);
       ctx.stroke();
       ctx.restore();
     } else {
-      paintIngot(ctx, held, x, y + 5 + card.h / 2, card.w, card.h, {});
+      paintIngot(ctx, held, x, y + 3 + card.h / 2, card.w, card.h, {});
     }
   }
 }
@@ -565,7 +563,7 @@ export function paintTable(ctx, duel, time) {
   paintWeighPanel(ctx, duel);
   paintBalance(ctx, duel);
   paintIntent(ctx, duel);
-  paintLegend(ctx, LAYOUT.legend.y);
+  paintLegend(ctx, LAYOUT.legendY);
   paintHand(ctx, duel);
   paintAction(ctx, duel, time);
 }
@@ -589,19 +587,19 @@ function headline(ctx, text, cx, y, size, fill, maxWidth) {
 export function paintTitle(ctx, time) {
   paintRoom(ctx, time);
   ctx.save();
-  const glow = ctx.createRadialGradient(640, 300, 30, 640, 300, 460);
-  glow.addColorStop(0, 'rgba(242, 201, 138, 0.18)');
+  const glow = ctx.createRadialGradient(640, 240, 30, 640, 240, 440);
+  glow.addColorStop(0, 'rgba(242, 201, 138, 0.20)');
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   ctx.restore();
 
-  smallCaps(ctx, 'AN ASSAY DUEL FOR TWO PANS', 640, 108, 21, PALETTE.lamp, 4.2, 'center');
-  const title = ctx.createLinearGradient(0, 140, 0, 262);
+  smallCaps(ctx, 'AN ASSAY DUEL FOR TWO PANS', 640, 70, 20, PALETTE.lamp, 4.2, 'center');
+  const title = ctx.createLinearGradient(0, 96, 0, 200);
   title.addColorStop(0, '#fbe6b6');
   title.addColorStop(1, '#c98f3d');
-  headline(ctx, 'THE ASSAY OFFICE', 640, 248, 112, title, 1140);
-  smallCaps(ctx, 'FIVE WEIGHINGS. FIFTEEN MARKS. ONE PAN RISES.', 640, 294, 22, PALETTE.parchment, 3.2, 'center');
+  headline(ctx, 'THE ASSAY OFFICE', 640, 190, 100, title, 1140);
+  smallCaps(ctx, 'FIVE WEIGHINGS. FIFTEEN MARKS. ONE PAN RISES.', 640, 230, 21, PALETTE.parchment, 3.2, 'center');
 
   const ores = [
     { ore: ORES[0], text: 'PLAIN WEIGHT', sub: 'the number on the stamp' },
@@ -611,37 +609,36 @@ export function paintTitle(ctx, time) {
   ores.forEach((entry, index) => {
     const x = 250 + index * 260;
     ctx.save();
-    roundRect(ctx, x - 112, 334, 224, 156, 12);
+    roundRect(ctx, x - 112, 268, 224, 140, 12);
     ctx.fillStyle = 'rgba(10, 18, 16, 0.80)';
     ctx.fill();
     ctx.strokeStyle = entry.ore.mid;
     ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.restore();
-    glyph(ctx, entry.ore.glyph, x, 380, 30, entry.ore.light);
-    smallCaps(ctx, entry.ore.name, x, 424, 24, entry.ore.light, 3, 'center');
-    smallCaps(ctx, entry.text, x, 452, 15, PALETTE.parchment, 1.4, 'center');
-    line(ctx, entry.sub, x, 474, 15, 'rgba(242,228,196,0.60)', 400, 'center');
+    glyph(ctx, entry.ore.glyph, x, 308, 28, entry.ore.light);
+    smallCaps(ctx, entry.ore.name, x, 348, 23, entry.ore.light, 3, 'center');
+    smallCaps(ctx, entry.text, x, 374, 15, PALETTE.parchment, 1.4, 'center');
+    line(ctx, entry.sub, x, 394, 15, 'rgba(242,228,196,0.62)', 400, 'center');
   });
 
-  smallCaps(ctx, 'PAIR +3     RUN OF THREE +4     DOUBLE WEIGHING PAYS +3', 640, 536, 19, PALETTE.brassPale, 2.2, 'center');
+  smallCaps(ctx, 'PAIR +3     RUN OF THREE +4     DOUBLE WEIGHING PAYS +3', 640, 448, 19, PALETTE.brassPale, 2.2, 'center');
   smallCaps(ctx, 'CLICK OR 1-6 TO LAY AN INGOT   ·   SPACE TO WEIGH   ·   ENTER TO OPEN THE BOOK',
-    640, 574, 17, 'rgba(242,228,196,0.66)', 1.8, 'center');
+    640, 482, 17, 'rgba(242,228,196,0.66)', 1.8, 'center');
 
   const pulse = 0.55 + Math.sin(time * 3) * 0.45;
   ctx.save();
   ctx.globalAlpha = pulse;
-  roundRect(ctx, 462, 604, 356, 66, 10);
+  roundRect(ctx, 462, 508, 356, 62, 10);
   ctx.fillStyle = 'rgba(230, 180, 92, 0.18)';
   ctx.fill();
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2.4;
   ctx.stroke();
   ctx.restore();
-  smallCaps(ctx, 'PRESS ENTER TO WEIGH', 640, 646, 26, PALETTE.brassPale, 3, 'center');
+  smallCaps(ctx, 'PRESS ENTER TO WEIGH', 640, 548, 26, PALETTE.brassPale, 3, 'center');
 
-  smallCaps(ctx, 'FACTOR VANE LAYS ITS CARDS FACE UP, AND SAYS WHAT IT WILL DO.', 640, 712, 16, 'rgba(242,228,196,0.48)', 1.8, 'center');
-  smallCaps(ctx, 'YOUR OWN IDEA, ART AND NAMES  ·  PLAYS OFFLINE', 640, 740, 14, 'rgba(242,228,196,0.32)', 1.6, 'center');
+  smallCaps(ctx, 'FACTOR VANE LAYS ITS CARDS FACE UP, AND SAYS WHAT IT WILL DO.', 640, 600, 16, 'rgba(242,228,196,0.50)', 1.8, 'center');
 }
 
 /** The closing screen: a win or a loss, the final book, and the one weighing that decided it. */
@@ -651,16 +648,16 @@ export function paintEnd(ctx, duel, time) {
   ctx.save();
   ctx.fillStyle = win ? 'rgba(95, 195, 154, 0.10)' : 'rgba(217, 119, 74, 0.13)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  const glow = ctx.createRadialGradient(640, 260, 40, 640, 260, 580);
-  glow.addColorStop(0, win ? 'rgba(132, 220, 198, 0.22)' : 'rgba(224, 138, 106, 0.20)');
+  const glow = ctx.createRadialGradient(640, 200, 40, 640, 200, 520);
+  glow.addColorStop(0, win ? 'rgba(132, 220, 198, 0.24)' : 'rgba(224, 138, 106, 0.22)');
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   ctx.restore();
 
   smallCaps(ctx, win ? 'THE OFFICE CLOSES THE BOOK IN YOUR FAVOUR' : 'THE OFFICE CLOSES THE BOOK AGAINST YOU',
-    640, 126, 19, win ? PALETTE.you : PALETTE.rival, 3.4, 'center');
-  const title = ctx.createLinearGradient(0, 150, 0, 250);
+    640, 74, 19, win ? PALETTE.you : PALETTE.rival, 3.4, 'center');
+  const title = ctx.createLinearGradient(0, 96, 0, 180);
   if (win) {
     title.addColorStop(0, '#d6fff2');
     title.addColorStop(1, '#4fae86');
@@ -668,9 +665,9 @@ export function paintEnd(ctx, duel, time) {
     title.addColorStop(0, '#ffd9c6');
     title.addColorStop(1, '#b6552f');
   }
-  headline(ctx, win ? 'THE ASSAY IS YOURS' : 'THE OFFICE KEEPS ITS GOLD', 640, 236, 92, title);
+  headline(ctx, win ? 'THE ASSAY IS YOURS' : 'THE OFFICE KEEPS ITS GOLD', 640, 180, 86, title);
 
-  const box = { x: 236, y: 282, w: 808, h: 226 };
+  const box = { x: 236, y: 214, w: 808, h: 196 };
   ctx.save();
   roundRect(ctx, box.x, box.y, box.w, box.h, 14);
   ctx.fillStyle = 'rgba(8, 16, 14, 0.88)';
@@ -680,26 +677,26 @@ export function paintEnd(ctx, duel, time) {
   ctx.stroke();
   ctx.restore();
 
-  smallCaps(ctx, 'THE FINAL BOOK', box.x + 30, box.y + 42, 19, 'rgba(242,228,196,0.66)', 2.6);
-  smallCaps(ctx, 'YOUR MARKS', box.x + 30, box.y + 70, 15, 'rgba(242,228,196,0.52)', 1.8);
-  smallCaps(ctx, 'VANE MARKS', box.x + 250, box.y + 70, 15, 'rgba(242,228,196,0.52)', 1.8);
+  smallCaps(ctx, 'THE FINAL BOOK', box.x + 30, box.y + 40, 19, 'rgba(242,228,196,0.66)', 2.6);
+  smallCaps(ctx, 'YOUR MARKS', box.x + 30, box.y + 66, 15, 'rgba(242,228,196,0.52)', 1.8);
+  smallCaps(ctx, 'VANE MARKS', box.x + 250, box.y + 66, 15, 'rgba(242,228,196,0.52)', 1.8);
   ctx.save();
-  ctx.font = `700 76px "Trebuchet MS", "Segoe UI", sans-serif`;
+  ctx.font = `700 72px "Trebuchet MS", "Segoe UI", sans-serif`;
   ctx.fillStyle = PALETTE.you;
-  ctx.fillText(String(duel.marks.you), box.x + 30, box.y + 148);
+  ctx.fillText(String(duel.marks.you), box.x + 30, box.y + 138);
   ctx.fillStyle = PALETTE.rival;
-  ctx.fillText(String(duel.marks.rival), box.x + 250, box.y + 148);
+  ctx.fillText(String(duel.marks.rival), box.x + 250, box.y + 138);
   ctx.restore();
 
   const last = duel.roundMarks[duel.roundMarks.length - 1];
   const decisive = last === undefined
     ? 'No round was weighed.'
     : `ROUND ${last.round}: ${last.winner === 'you' ? 'your pan' : last.winner === 'rival' ? "Vane's pan" : 'neither pan'} took ${last.marks} mark${last.marks === 1 ? '' : 's'}.`;
-  line(ctx, decisive, box.x + 30, box.y + 192, 23, PALETTE.parchment, 500);
+  line(ctx, decisive, box.x + 30, box.y + 176, 22, PALETTE.parchment, 500);
 
   duel.roundMarks.slice(0, 5).forEach((entry, index) => {
-    const x = box.x + 470 + (index % 3) * 116;
-    const y = box.y + 76 + Math.floor(index / 3) * 46;
+    const x = box.x + 480 + (index % 3) * 116;
+    const y = box.y + 70 + Math.floor(index / 3) * 44;
     smallCaps(ctx, `R${entry.round}`, x, y, 15, 'rgba(242,228,196,0.48)', 1.4);
     const colour = entry.winner === 'you' ? PALETTE.you : entry.winner === 'rival' ? PALETTE.rival : 'rgba(242,228,196,0.55)';
     smallCaps(ctx, `+${entry.marks}`, x + 34, y, 19, colour, 1.2);
@@ -708,13 +705,13 @@ export function paintEnd(ctx, duel, time) {
   const pulse = 0.6 + Math.sin(time * 3) * 0.4;
   ctx.save();
   ctx.globalAlpha = pulse;
-  roundRect(ctx, 462, 544, 356, 62, 10);
+  roundRect(ctx, 462, 444, 356, 58, 10);
   ctx.fillStyle = 'rgba(230, 180, 92, 0.16)';
   ctx.fill();
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2.2;
   ctx.stroke();
   ctx.restore();
-  smallCaps(ctx, 'PRESS ENTER TO DEAL AGAIN', 640, 584, 24, PALETTE.brassPale, 2.6, 'center');
-  smallCaps(ctx, `SEED ${duel.seed}  ·  ${duel.round} ROUNDS WEIGHED`, 640, 646, 16, 'rgba(242,228,196,0.48)', 1.8, 'center');
+  smallCaps(ctx, 'PRESS ENTER TO DEAL AGAIN', 640, 481, 24, PALETTE.brassPale, 2.6, 'center');
+  smallCaps(ctx, `SEED ${duel.seed}  ·  ${duel.round} ROUNDS WEIGHED`, 640, 540, 16, 'rgba(242,228,196,0.50)', 1.8, 'center');
 }

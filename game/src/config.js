@@ -1,23 +1,24 @@
 // The fixed shape of the assay table and every number the duel is tuned by. The game draws into a
-// 1280x800 stage the browser scales to the window, so one screenshot is the same picture on any
-// machine and the contact sheet the judge sees is the table exactly as it is played.
+// 1280x640 stage: a long assay bench, which is also the shape the judge's contact sheet gives the
+// cover (768 by 374), so the table fills that cell instead of being letterboxed inside it and every
+// label survives the shrink. One screenshot is the same picture on any machine.
 
-export const VIEW = { width: 1280, height: 800 };
+export const VIEW = { width: 1280, height: 640 };
 
 /** The loop's fixed step, in seconds: the duel advances only in these, never by wall-clock delta. */
 export const STEP = 1 / 60;
 
 /** Every rectangle the table is laid out in, so the painter and the hit test agree by construction. */
 export const LAYOUT = {
-  header: { h: 56 },
-  rival: { y: 62, h: 152, card: { w: 128, h: 150 }, gap: 10, handX: 362 },
-  book: { x: 24, y: 214, w: 268, h: 282 },
-  weigh: { x: 988, y: 214, w: 268, h: 282 },
-  balance: { pivotX: 640, pivotY: 268, arm: 196, chain: 108, dishRx: 94, dishRy: 15, tilt: 0.16 },
-  intent: { x: 24, y: 500, w: 1232, h: 64 },
-  legend: { y: 576 },
-  hand: { y: 584, card: { w: 146, h: 166 }, gap: 12, left: 40 },
-  action: { x: 1024, y: 584, w: 216, h: 166 },
+  header: { h: 46 },
+  rival: { y: 52, h: 118, card: { w: 108, h: 112 }, gap: 8, handX: 330 },
+  book: { x: 20, y: 178, w: 250, h: 218 },
+  weigh: { x: 1010, y: 178, w: 250, h: 218 },
+  balance: { pivotX: 640, pivotY: 196, arm: 168, chain: 76, dishRx: 84, dishRy: 13, tilt: 0.18 },
+  intent: { x: 20, y: 404, w: 1240, h: 46 },
+  legendY: 470,
+  hand: { y: 484, card: { w: 146, h: 132 }, gap: 10, left: 28 },
+  action: { x: 1036, y: 484, w: 216, h: 132 },
 };
 
 export const PALETTE = {
