@@ -4,7 +4,8 @@
 import { STEP, VIEW } from './config.js';
 import { PHASE, commitWeigh, createDuel, stepDuel, toggleCard } from './duel.js';
 import { actionAt, attachInput, cardAt } from './input.js';
-import { paintEnd, paintTable, paintTitle } from './paint.js';
+import { paintEnd, paintTitle } from './screens.js';
+import { paintTable } from './table.js';
 import { readSeed, readShot, stageShot } from './shots.js';
 import { cue } from './audio.js';
 
