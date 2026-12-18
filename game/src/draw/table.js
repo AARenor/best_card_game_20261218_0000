@@ -212,7 +212,6 @@ function paintHand(ctx, duel, ui) {
     cardFace(ctx, card, startX + i * step, baseY, CARD.w, CARD.h, {
       lift: picked ? 24 : hover ? 12 : 0,
       selected: picked,
-      dim: duel.phase !== PHASE.pick && !picked,
     });
     label(ctx, String(i + 1), startX + i * step + CARD.w / 2, baseY + CARD.h + 22, 14, INK_SOFT, 'center', 400);
   });

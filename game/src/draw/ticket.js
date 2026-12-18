@@ -1,4 +1,4 @@
-// One card, drawn as a paper ticket of the market: a huge numeral, the trade mark by colour and
+// One card, drawn as a paper ticket of the market: a big numeral, the trade mark by colour and
 // shape, and the trade's name. Faces are readable at a third of their size, which is the shrink
 // the judge sees; the back is a stamped seal that never shows what it hides.
 import { INK, PAPER, SUITS } from '../config.js';
