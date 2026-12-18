@@ -18,7 +18,6 @@ export const LAYOUT = {
   legend: { y: 576 },
   hand: { y: 584, card: { w: 146, h: 166 }, gap: 12, left: 40 },
   action: { x: 1024, y: 584, w: 216, h: 166 },
-  footer: { y: 764 },
 };
 
 export const PALETTE = {
