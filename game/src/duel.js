@@ -28,6 +28,7 @@ export function createDuel(seed) {
     pressShown: false,
     pick: [],
     lot: null,
+    odeLot: null,
     result: null,
     log: [],
     floaters: [],
@@ -88,8 +89,10 @@ function layOde(duel, cards) {
 export function startRound(duel) {
   duel.pick = [];
   duel.lot = null;
+  duel.odeLot = null;
   duel.result = null;
   duel.pressShown = false;
+  duel.held = false;
   const choice = odeChoose(duel);
   duel.lead = choice.lead;
   duel.press = choice.press;

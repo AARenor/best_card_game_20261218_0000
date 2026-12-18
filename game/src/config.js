@@ -11,7 +11,7 @@ export const BRASS = '#C98A16';
 
 // Each trade is a colour and a silhouette, so a card is told apart without reading it.
 export const SUITS = [
-  { key: 'spice', name: 'SPICE', colour: '#C0491A', pale: '#F8DCC6', shape: 'flame', power: '+2 DAMAGE', line: 'wins: the hit lands 2 harder' },
+  { key: 'spice', name: 'SPICE', colour: '#C0491A', pale: '#F8DCC6', shape: 'flame', power: '+1 DAMAGE', line: 'wins: the hit lands 1 harder' },
   { key: 'silk', name: 'SILK', colour: '#9B2C60', pale: '#F4D6E4', shape: 'petal', power: 'HEAL 2', line: 'wins: you take 2 coins back' },
   { key: 'glass', name: 'GLASS', colour: '#16696F', pale: '#CFE8E7', shape: 'facet', power: 'DRAW 2', line: 'wins: draw 2 more cards' },
   { key: 'iron', name: 'IRON', colour: '#3C4A61', pale: '#D8DEE8', shape: 'rivet', power: 'BRACE 3', line: 'wins: the next hit is 3 lighter' },
@@ -22,8 +22,8 @@ export const RULES = {
   rounds: 9,
   handStart: 5,
   handMax: 7,
-  drawEachRound: 1,
   handSize: 5,
+  drawEachRound: 1,
   holdDamage: 2,
   brace: 3,
   spiceBonus: 1,
