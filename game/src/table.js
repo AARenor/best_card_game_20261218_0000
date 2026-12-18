@@ -7,7 +7,7 @@
 import { CORDS, FONT, LAYOUT, PALETTE, RULES } from './config.js';
 import { drawCard } from './card.js';
 import { glyph, label, panel, rule, shade, spaced, wrap } from './draw.js';
-import { intentLine, readYou } from './ai.js';
+import { intentDanger, intentLine, readYou } from './ai.js';
 import { PHASE } from './duel.js';
 
 /** Where the hand card at `index` sits on the table, in table coordinates. */
@@ -166,7 +166,7 @@ function drawBankStrip(ctx, state) {
   spaced(ctx, state.bankedThisBell ? 'BANKED THIS BELL' : 'ONE BANK A BELL', box.x + 296, box.y + 20, 8, PALETTE.dim, 'right', FONT.ui, '700', 1.2);
 }
 
-/** The Keeper's face-up card, its power, and the line that says what it means to do. */
+/** The Keeper's face-up card, its power, and the number a card of yours has to beat. */
 function drawIntent(ctx, state) {
   const box = LAYOUT.itsCard;
   const cx = box.x + box.w / 2;
@@ -184,11 +184,11 @@ function drawIntent(ctx, state) {
   ctx.scale(squash, 1);
   drawCard(ctx, state.intent, 0, 0, box.w, box.h, { scale: 1, selected: state.intentBanked });
   ctx.restore();
-  const power = state.intent.number + (state.intent.cord === 'stone' ? state.keeper.bank : 0);
+  const power = intentDanger(state);
   label(ctx, `POWER ${power}`, cx, box.y + box.h + 24, 16, PALETTE.paper, 'center', FONT.ui, '700');
-  if (state.intentBanked) spaced(ctx, 'BANKING IT', cx, box.y + box.h + 40, 10, PALETTE.gold, 'center', FONT.ui, '700', 1.6);
-  const lines = wrap(ctx, intentLine(state), 250, 11.5, FONT.ui, '400');
-  lines.slice(0, 2).forEach((line, i) => label(ctx, line, cx, box.y + box.h + 58 + i * 15, 11.5, PALETTE.muted, 'center', FONT.ui, '400'));
+  // A one-line warning under its power: what a card of yours has to beat to take this bell.
+  spaced(ctx, `BEAT ${power} TO TAKE IT`, cx, box.y + box.h + 42, 10, PALETTE.dim, 'center', FONT.ui, '700', 1.4);
+  if (state.intentBanked) spaced(ctx, 'BANKING IT', cx, box.y + box.h + 58, 10, PALETTE.gold, 'center', FONT.ui, '700', 1.6);
 }
 
 /** Your played card for this bell, with the power it fought at. */
@@ -273,15 +273,12 @@ function drawHand(ctx, state, view) {
     const ease = 1 - (1 - dealt) * (1 - dealt);
     const dx = (1 - ease) * 520;
     const dy = (1 - ease) * 240;
-    ctx.save();
-    ctx.globalAlpha = view.dimHand === true ? 0.62 : 1;
     drawCard(ctx, card, box.x + box.w / 2 + dx, box.y + box.h / 2 + dy, box.w, box.h, {
       scale: 1.22,
       lift: chosen ? 16 : view.hover === index ? 8 : 0,
       selected: chosen,
       dim: view.dimHand === true,
     });
-    ctx.restore();
   });
 }
 
@@ -313,18 +310,22 @@ function drawLedger(ctx, state) {
   });
 }
 
-/** The Keeper's read of you: the mean of the powers you have shown, and what that invites. */
+/** The Keeper's read of you, then its plan for this bell in its own words. */
 function drawRead(ctx, state) {
   const box = LAYOUT.read;
   panel(ctx, box.x, box.y, box.w, box.h, 'rgba(14,26,21,0.9)', '#2b4739', 10);
   spaced(ctx, 'ITS READ OF YOU', box.x + 14, box.y + 24, 11, PALETTE.keeper, 'left', FONT.ui, '700', 2);
   const read = readYou(state);
-  label(ctx, String(read), box.x + 38, box.y + 80, 40, PALETTE.paper, 'center', FONT.display, '700');
-  spaced(ctx, 'EXPECTED POWER', box.x + 64, box.y + 58, 10, PALETTE.muted, 'left', FONT.ui, '700', 1.6);
+  label(ctx, String(read), box.x + 38, box.y + 78, 40, PALETTE.paper, 'center', FONT.display, '700');
+  spaced(ctx, 'EXPECTED POWER', box.x + 64, box.y + 56, 10, PALETTE.muted, 'left', FONT.ui, '700', 1.6);
   const shown = state.you.spent.slice(-5).map((card) => card.number).join(' · ');
-  label(ctx, shown === '' ? 'nothing shown yet' : `you showed ${shown}`, box.x + 64, box.y + 78, 11, PALETTE.paper, 'left', FONT.ui, '400');
-  const lines = wrap(ctx, 'It answers the card it expects, not the card you hold: show it small numbers, then strike high.', box.w - 28, 11.5, FONT.ui, '400');
-  lines.slice(0, 3).forEach((line, i) => label(ctx, line, box.x + 14, box.y + 120 + i * 17, 11.5, PALETTE.muted, 'left', FONT.ui, '400'));
+  label(ctx, shown === '' ? 'nothing shown yet' : `you showed ${shown}`, box.x + 64, box.y + 76, 11, PALETTE.paper, 'left', FONT.ui, '400');
+  // What it means to do this bell, then the habit that beats it.
+  rule(ctx, box.x + 14, box.y + 92, box.w - 28, '#2b4739');
+  const plan = wrap(ctx, intentLine(state), box.w - 28, 11.5, FONT.ui, '400');
+  plan.slice(0, 3).forEach((line, i) => label(ctx, line, box.x + 14, box.y + 112 + i * 16, 11.5, PALETTE.paper, 'left', FONT.ui, '400'));
+  const tip = wrap(ctx, 'It answers the card it expects, not the card you hold.', box.w - 28, 10.5, FONT.ui, '400');
+  tip.slice(0, 2).forEach((line, i) => label(ctx, line, box.x + 14, box.y + 178 + i * 14, 10.5, PALETTE.muted, 'left', FONT.ui, '400'));
 }
 
 /** The two buttons, lit only when they can do something, so the next action is never a guess. */

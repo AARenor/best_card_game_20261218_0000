@@ -54,7 +54,10 @@ export function chooseMove(state) {
   return { card: weakest.card, bank: false };
 }
 
-/** The one line the intent panel prints under its card, so its plan is readable before you answer. */
+/**
+ * The one line the intent panel prints under its card, so its plan is readable before you answer.
+ * It says what the card it has shown does, and what it read in you, never what it holds.
+ */
 export function intentLine(state) {
   if (state.intent === null) return 'The Keeper is choosing.';
   const expect = readYou(state);
@@ -63,4 +66,14 @@ export function intentLine(state) {
   if (state.intent.cord === 'reed') return `It means to ward: a loss here costs you ${RULES.ward} less.`;
   if (state.intent.cord === 'lantern') return 'It means to draw: its hand grows after this bell.';
   return `It reads you at about ${expect}.`;
+}
+
+/**
+ * What the Keeper's own face-up card is worth to you as a warning: the power it fights at, and
+ * whether beating it needs a big card. The table prints this beside its card so a bell can be read
+ * at a glance instead of counted.
+ */
+export function intentDanger(state) {
+  if (state.intent === null) return 0;
+  return cardPower(state.intent, state.keeper.bank);
 }
