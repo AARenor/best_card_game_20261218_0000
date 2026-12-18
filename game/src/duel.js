@@ -1,79 +1,61 @@
-// The duel: a plain state object plus the moves that change it. Every change is a function that takes
-// the state and returns nothing, so the same calls run the real game, the AI's practice games and the
-// staged screenshots. Timed steps (the Court's flight landing one card at a time) are driven by
-// `advance`, which the render loop calls with the elapsed seconds.
-import { RULES, SUIT_BY_KEY, SUITS } from './config.js';
-import { drawCard, refillHand, shuffledDeck } from './deck.js';
-import { chooseFlight, intentLine, rivalFor } from './ai.js';
-import { clash, clashWords, combos, gloomDrain, scoreFlight, suitCount } from './rules.js';
-
-/** The Court's names: one is drawn for each duel, and it is the only thing a seed changes about it. */
-export const COURT_NAMES = [
-  'Vesper Quill',
-  'Lady Hesper Moth',
-  'The Pale Antler',
-  'Sable Wren',
-  'The Ninth Lantern',
-  'Aunt Hollow',
-  'The Gilded Grub',
-  'Widow Siskin',
-];
+// The duel itself: a plain object of state and a fixed-step advance, so the whole table can be
+// replayed from a seed and a screenshot taken at any step. A round runs select -> reveal -> clash ->
+// between. The Kilnmaster commits to its flight when the player commits, and that flight is turned
+// over one card at a time, so its turn is watched rather than resolved in a frame.
+import { CARDS, LAYOUT, RULES, flightSlotX } from './config.js';
+import { chooseFlight } from './ai.js';
+import { flightLabel, shuffledDeck } from './deck.js';
+import { clash, roleLines, verdictLine } from './rules.js';
 
 export const PHASE = {
-  TITLE: 'title',
-  PICK: 'pick',
-  RIVAL_THINK: 'rival-think',
-  RIVAL_FLY: 'rival-fly',
+  SELECT: 'select',
+  REVEAL: 'reveal',
   CLASH: 'clash',
-  SETTLE: 'settle',
+  BETWEEN: 'between',
   OVER: 'over',
 };
 
-/** A fresh duel for `seed`, with both hands dealt and the Court's name drawn. */
-export function createDuel(seed) {
+/** Names the table prints, fixed for the whole duel. */
+export const NAMES = { player: 'YOU', rival: 'THE KILNMASTER' };
+
+/** A fresh duel from a seed: two hands of five, both decks shuffled by the same generator. */
+export function createDuel(seed, mood = 'kiln') {
+  const random = createSeeded(seed);
+  const deck = shuffledDeck(random);
   const state = {
     seed,
-    random: null,
-    player: { life: RULES.life, deck: [], hand: [], discard: [], flight: [] },
-    rival: { life: RULES.life, deck: [], hand: [], discard: [], flight: [] },
+    mood,
+    random,
+    deck,
+    discard: [],
+    player: { hand: [], life: RULES.life, played: [] },
+    rival: { hand: [], life: RULES.life, played: [] },
     round: 1,
-    phase: PHASE.PICK,
+    phase: PHASE.SELECT,
+    timer: 0,
     selected: [],
-    hover: -1,
-    rivalName: COURT_NAMES[0],
-    intent: '',
-    log: [],
+    revealed: 0,
+    pending: [],
+    intent: null,
     result: null,
-    winner: null,
-    clock: 0,
-    phaseClock: 0,
-    beatIndex: 0,
-    beats: [],
+    banner: null,
+    log: [],
     floats: [],
     shake: 0,
-    flash: 0,
-    lastClash: null,
-    roundHistory: [],
-    readHoard: null,
-    readHoardSize: 0,
-    finalFlights: { player: [], rival: [] },
+    winner: null,
+    rounds: 0,
   };
-  state.roundLimit = RULES.roundLimit;
-  // The generator is kept on the state so every later draw, shuffle and beat is reproducible.
-  const random = createSeeded(seed);
-  state.random = random;
-  state.rivalName = rivalFor(random, COURT_NAMES);
-  state.player.deck = shuffledDeck(random);
-  state.rival.deck = shuffledDeck(random);
-  refillHand(state, 'player');
-  refillHand(state, 'rival');
-  state.intent = intentLine(chooseFlight(state, random));
-  state.log.push({ text: `Round 1: ${state.rivalName} takes the far chair.`, tone: 'plain' });
-  state.log.push({ text: `Your flight must beat the Court's. Click cards, then press Space.`, tone: 'plain' });
+  for (let index = 0; index < RULES.hand; index += 1) {
+    state.player.hand.push(state.deck.pop());
+    state.rival.hand.push(state.deck.pop());
+  }
+  // The rival's opening read, printed before the player's first pick.
+  state.intent = chooseFlight(state.rival.hand, state.player.hand, mood);
+  pushLog(state, `ROUND 1 — ${NAMES.rival} is thinking.`, 'dim');
   return state;
 }
 
-/** mulberry32 again, so duel.js keeps its own copy without importing the module's helper twice. */
+/** The seeded generator, kept on the state so a replay takes the same deck. */
 function createSeeded(seed) {
   let value = (seed >>> 0) || 0x9e3779b9;
   return function next() {
@@ -85,261 +67,259 @@ function createSeeded(seed) {
   };
 }
 
-/** Adds a line to the duel log, keeping the last handful. */
-export function logLine(state, text, tone = 'plain') {
-  state.log.push({ text, tone });
-  if (state.log.length > 40) state.log.shift();
+/** Draws `count` cards into a side's hand, reshuffling the discard when the deck runs dry. */
+export function draw(state, side, count) {
+  const who = state[side];
+  for (let index = 0; index < count; index += 1) {
+    if (state.deck.length === 0) {
+      if (state.discard.length === 0) return;
+      state.deck = state.discard;
+      state.discard = [];
+      for (let i = state.deck.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(state.random() * (i + 1));
+        const swap = state.deck[i];
+        state.deck[i] = state.deck[j];
+        state.deck[j] = swap;
+      }
+    }
+    who.hand.push(state.deck.pop());
+  }
+}
+
+/** Adds a line to the duel log, newest first, keeping the last six. */
+export function pushLog(state, text, tone = 'plain') {
+  state.log.unshift({ text, tone });
+  if (state.log.length > 6) state.log.pop();
+}
+
+/** Adds a rising number to the table, at a point in table coordinates. */
+export function addFloat(state, x, y, text, colour, size = 30) {
+  state.floats.push({ x, y, text, colour, size, age: 0, life: 1.5 });
+}
+
+/** True when the card at `index` is picked for this round's flight. */
+export function isSelected(state, index) {
+  return state.selected.includes(index);
+}
+
+/** Picks or unpicks a hand card; at most three can be held for one flight. */
+export function toggleCard(state, index) {
+  if (state.phase !== PHASE.SELECT) return false;
+  if (index < 0 || index >= state.player.hand.length) return false;
+  const at = state.selected.indexOf(index);
+  if (at >= 0) {
+    state.selected.splice(at, 1);
+    return true;
+  }
+  if (state.selected.length >= RULES.maxPlay) return false;
+  state.selected.push(index);
+  state.selected.sort((a, b) => a - b);
+  return true;
+}
+
+/** Clears the picked cards. */
+export function clearSelection(state) {
+  state.selected = [];
+}
+
+/** The picked cards, in hand order, as card objects. */
+export function selectedCards(state) {
+  return state.selected.map((index) => state.player.hand[index]).filter(Boolean);
 }
 
 /**
- * The suit the Court is hoarding: the most common suit in its hand, or null when it holds none or
- * every suit once. The intent panel names it, and a flight that leads the suit smothering it takes
- * the read bonus, so this one function ties the panel, the AI's plan and the clash's scoring to the
- * same fact.
+ * Flies the picked cards (or holds, with none picked, for one extra card). Moves the cards out of
+ * the hand into the flight, commits the Kilnmaster's answer and starts the reveal.
  */
-export function hoardSuitOf(state) {
-  const counts = new Map();
-  for (const card of state.rival.hand) counts.set(card.suit, (counts.get(card.suit) ?? 0) + 1);
-  let best = null;
-  let bestCount = 1;
-  for (const [suit, count] of counts) {
-    if (count > bestCount) {
-      best = suit;
-      bestCount = count;
-    }
-  }
-  return best;
-}
-
-/** A floating number that rises and fades over the table, for damage and healing. */
-export function floatNumber(state, x, y, text, color, big = false) {
-  state.floats.push({ x, y, text, color, life: big ? 1.8 : 1.5, age: 0, big });
-}
-
-/** Toggles a card in the player's selection, keeping at most `maxPlay`. */
-export function toggleCard(state, index) {
-  if (state.phase !== PHASE.PICK) return;
-  const card = state.player.hand[index];
-  if (card === undefined) return;
-  const at = state.selected.indexOf(card.id);
-  if (at >= 0) state.selected.splice(at, 1);
-  else if (state.selected.length < RULES.maxPlay) state.selected.push(card.id);
-}
-
-/** The cards the player has selected, in hand order. */
-export function selectedCards(state) {
-  return state.player.hand.filter((card) => state.selected.includes(card.id));
-}
-
-/** The power the player's current selection would fly with, for the live readout. */
-export function selectionReadout(state) {
-  const cards = selectedCards(state);
-  if (cards.length === 0) return { power: 0, parts: [], combos: [] };
-  const score = scoreFlight(cards, 0);
-  return { power: score.power, parts: score.parts, combos: combos(cards) };
-}
-
-/** Passes the round: two cards drawn and two life given up for the tempo. */
-export function passRound(state) {
-  if (state.phase !== PHASE.PICK) return;
-  state.player.life -= RULES.passDamage;
+export function commitFlight(state, flight) {
+  if (state.phase !== PHASE.SELECT) return false;
+  const cards = flight ?? selectedCards(state);
+  if (cards.length === 0 && state.player.hand.length === 0) return false;
+  const chosen = new Set(cards.map((card) => card.id));
+  state.player.hand = state.player.hand.filter((card) => !chosen.has(card.id));
+  state.player.played = cards;
   state.selected = [];
-  refillHand(state, 'player');
-  logLine(state, `You pass. The Court takes ${RULES.passDamage} life for the tempo, and the pass draws ${RULES.passDraw} cards back.`, 'bad');
-  floatNumber(state, 470, 250, `-${RULES.passDamage}`, '#ff6b5e');
-  // The Court still flies: a pass is not a free round.
-  beginRivalFlight(state);
-}
+  state.revealed = 0;
+  state.result = null;
+  state.phase = PHASE.REVEAL;
+  state.timer = 0;
 
-/** Locks in the player's selection and starts the Court's turn. */
-export function commitFlight(state) {
-  if (state.phase !== PHASE.PICK) return;
-  const cards = selectedCards(state);
-  if (cards.length === 0) return;
-  // What the Court was holding when the flight was locked in: the panel keeps saying this through
-  // the round, so a still of the clash still shows the read the player made.
-  state.readHoard = hoardSuitOf(state);
-  state.readHoardSize = state.rival.hand.length;
-  state.player.flight = cards;
-  state.player.hand = state.player.hand.filter((card) => !state.selected.includes(card.id));
-  state.selected = [];
-  // The hand is drawn back up as the flight leaves it, so a round is never fought with a bare hand.
-  refillHand(state, 'player');
-  state.phase = PHASE.RIVAL_THINK;
-  state.phaseClock = 0;
-  state.intent = intentLine(chooseFlight(state, state.random));
-  logLine(state, `You commit ${cards.length} card${cards.length === 1 ? '' : 's'} for ${scoreFlight(cards).power} power.`, 'good');
-}
+  // The Kilnmaster answers now, and its cards leave its hand for the table.
+  const answer = state.intent ? state.intent.flight.slice() : [];
+  const answered = new Set(answer.map((card) => card.id));
+  state.rival.hand = state.rival.hand.filter((card) => !answered.has(card.id));
+  state.pending = answer;
+  state.rival.played = [];
 
-/** The Court's turn: think, then land one card every RULES.rivalBeatMs milliseconds. */
-function beginRivalFlight(state) {
-  state.phase = PHASE.RIVAL_THINK;
-  state.phaseClock = 0;
-  state.intent = intentLine(chooseFlight(state, state.random));
-}
-
-/** Builds the Court's flight and the beats that land it one card at a time. */
-function planRivalFlight(state) {
-  const cards = chooseFlight(state, state.random);
-  state.rival.flight = cards;
-  state.rival.hand = state.rival.hand.filter((card) => !cards.includes(card));
-  state.beats = cards.map((card) => ({ card, shown: false, power: 0 }));
-  state.beatIndex = 0;
-  state.phase = PHASE.RIVAL_FLY;
-  state.phaseClock = 0;
-  const made = combos(cards).map((combo) => combo.label);
-  const line = cards.length === 0
-    ? `${state.rivalName} holds its wings and passes.`
-    : `${state.rivalName} flies ${cards.map((card) => `${SUIT_BY_KEY[card.suit].name} ${card.value}`).join(', ')}${made.length > 0 ? ` (${made.join(', ')})` : ''}.`;
-  logLine(state, line, 'rival');
-  if (cards.length === 0) resolveRound(state);
-}
-
-/** One card of the Court's flight lands, with its number over the table. */
-function landBeat(state) {
-  const beat = state.beats[state.beatIndex];
-  if (beat === undefined) return;
-  beat.shown = true;
-  const landed = state.beats.slice(0, state.beatIndex + 1).map((entry) => entry.card);
-  const power = scoreFlight(landed).power;
-  const gained = power - (state.beatIndex === 0 ? 0 : scoreFlight(state.beats.slice(0, state.beatIndex).map((entry) => entry.card)).power);
-  beat.power = power;
-  state.beatIndex += 1;
-  const x = 640 + (state.beatIndex - 1) * 96 - ((state.beats.length - 1) * 96) / 2;
-  floatNumber(state, x, 300, `+${gained}`, SUIT_BY_KEY[beat.card.suit].color);
-  state.clock += 0;
-}
-
-/** Compares both flights, applies the damage and sets the next phase. */
-export function resolveRound(state) {
-  const playerCards = state.player.flight;
-  const rivalCards = state.rival.flight;
-  const result = clash(playerCards, rivalCards, state.readHoard ?? hoardSuitOf(state));
-  state.lastClash = result;
-  state.phase = PHASE.CLASH;
-  state.phaseClock = 0;
-  state.flash = 1;
-
-  if (result.playerReadsHoard) {
-    floatNumber(state, 470, 500, `READ +${RULES.readBonus}`, '#e8c778');
-    logLine(state, `You read the Court's hoard: +${RULES.readBonus} power.`, 'good');
+  if (cards.length === 0) {
+    pushLog(state, 'You hold your hand and draw one more.', 'dim');
+    draw(state, 'player', 1);
+  } else {
+    pushLog(state, `You fly ${flightLabel(cards)}.`, 'player');
   }
+  // Both hands fill back up at once, so the table always shows a full hand beside the flights.
+  draw(state, 'player', Math.max(0, RULES.hand - state.player.hand.length));
+  draw(state, 'rival', Math.max(0, RULES.hand - state.rival.hand.length));
+  return true;
+}
+
+/** The rival's committed flight for this round, as chosen when the player committed. */
+export function rivalFlight(state) {
+  if (state.pending.length > 0) return state.pending;
+  if (state.rival.played.length > 0) return state.rival.played;
+  return state.intent ? state.intent.flight : [];
+}
+
+/** Resolves the clash: damage, the ward, the roles, the numbers and the log line. */
+function resolveClash(state) {
+  const player = state.player.played;
+  const rival = state.rival.played;
+  const result = clash(player, rival);
+  state.result = result;
+  state.banner = verdictLine(result);
+  state.rounds += 1;
+  const playerTop = LAYOUT.playerSlots.y + 6;
+  const rivalTop = LAYOUT.rivalSlots.y + 6;
 
   if (result.winner === 'player') {
-    const dealt = Math.min(result.damage, state.rival.life);
-    state.rival.life -= dealt;
-    state.shake = 1;
-    floatNumber(state, 640, 372, `COURT -${dealt}`, '#ff8a6a', true);
-    logLine(state, clashWords(result), 'good');
+    state.rival.life = Math.max(0, state.rival.life - result.damage);
+    addFloat(state, LAYOUT.rivalSlots.x + LAYOUT.rivalSlots.w / 2, rivalTop + 60, `-${result.damage}`, '#ff5a3c', 52);
+    addFloat(state, LAYOUT.rivalSlots.x + LAYOUT.rivalSlots.w / 2, rivalTop + 108, `${result.player.power} v ${result.rival.power}`, '#f6ead2', 22);
+    state.shake = 0.45;
+    pushLog(state, `The Kilnmaster takes ${result.damage} (${result.player.power} to ${result.rival.power}).`, 'rival');
   } else if (result.winner === 'rival') {
-    const dealt = Math.min(result.damage, state.player.life);
-    state.player.life -= dealt;
-    state.shake = 1;
-    floatNumber(state, 640, 600, `YOU -${dealt}`, '#ff6b5e', true);
-    logLine(state, clashWords(result), 'bad');
+    state.player.life = Math.max(0, state.player.life - result.damage);
+    addFloat(state, LAYOUT.playerSlots.x + LAYOUT.playerSlots.w / 2, playerTop + 66, `-${result.damage}`, '#ff5a3c', 52);
+    addFloat(state, LAYOUT.playerSlots.x + LAYOUT.playerSlots.w / 2, playerTop + 114, `${result.player.power} v ${result.rival.power}`, '#f6ead2', 22);
+    state.shake = 0.55;
+    pushLog(state, `You take ${result.damage} (${result.player.power} to ${result.rival.power}).`, 'rival');
   } else {
-    state.player.life -= RULES.clashDamage;
-    state.rival.life -= RULES.clashDamage;
-    floatNumber(state, 640, 460, `-${RULES.clashDamage} EACH`, '#e8c778', true);
-    logLine(state, `${clashWords(result)} Both flights give ${RULES.clashDamage} life.`, 'plain');
+    addFloat(state, LAYOUT.banner.x + LAYOUT.banner.w / 2, LAYOUT.banner.y + 60, 'DEAD HEAT', '#e9b45a', 34);
+    state.shake = 0.2;
+    pushLog(state, `Dead heat at ${result.player.power}.`, 'dim');
   }
-
-  if (result.playerHeal > 0) {
-    state.player.life = Math.min(RULES.life, state.player.life + result.playerHeal);
-    floatNumber(state, 400, 430, `+${result.playerHeal}`, '#8fe08a');
-    logLine(state, `Two Dew cards mend you for ${result.playerHeal}.`, 'good');
+  if (result.ward > 0) {
+    // The ward is printed on the flight that was cut, under its cards, never over a card face.
+    const target = result.winner === 'rival' ? LAYOUT.playerSlots : LAYOUT.rivalSlots;
+    addFloat(state, target.x + 70, target.y + CARDS.flight.h + 16, `WARD ${result.ward}`, '#5fc9e4', 22);
   }
-  if (result.rivalHeal > 0) {
-    state.rival.life = Math.min(RULES.life, state.rival.life + result.rivalHeal);
-    floatNumber(state, 880, 200, `+${result.rivalHeal}`, '#8fe08a');
-    logLine(state, `Two Dew cards mend the Court for ${result.rivalHeal}.`, 'bad');
+  if (result.winner === 'player') {
+    draw(state, 'player', result.draws);
+    state.player.life = Math.min(RULES.life, state.player.life + result.heals);
   }
-
-  state.roundHistory.push({
-    round: state.round,
-    playerPower: result.player.power,
-    rivalPower: result.rival.power,
-    winner: result.winner,
-  });
+  if (result.winner === 'rival') {
+    draw(state, 'rival', result.draws);
+    state.rival.life = Math.min(RULES.life, state.rival.life + result.heals);
+  }
+  for (const line of roleLines(result)) pushLog(state, line, 'dim');
 }
 
-/** Clears the table for the next round, or ends the duel when a life total is gone. */
-export function settleRound(state) {
-  const { player, rival } = state;
-  // The flights are kept for the end screen before the table is cleared.
-  state.finalFlights = { player: player.flight.slice(), rival: rival.flight.slice() };
-  player.discard.push(...player.flight);
-  rival.discard.push(...rival.flight);
-  player.flight = [];
-  rival.flight = [];
-  state.beats = [];
-  state.beatIndex = 0;
-
-  if (rival.life <= 0 || player.life <= 0) {
-    state.phase = PHASE.OVER;
-    state.phaseClock = 0;
-    state.winner = player.life <= 0 && rival.life <= 0 ? 'draw' : rival.life <= 0 ? 'player' : 'rival';
-    if (state.winner === 'player') {
-      logLine(state, `${state.rivalName} folds its wings. The garden is yours.`, 'good');
-    } else if (state.winner === 'rival') {
-      logLine(state, `Your lantern gutters out. ${state.rivalName} takes the garden.`, 'bad');
-    } else {
-      logLine(state, `Both lanterns go dark together. A draw, and the Court will not accept it.`, 'plain');
-    }
-    return;
-  }
-
+/** Opens the next round: both played flights go to the discard, both hands draw two. */
+function openRound(state) {
+  state.discard.push(...state.player.played, ...state.rival.played);
+  state.player.played = [];
+  state.rival.played = [];
+  state.pending = [];
   state.round += 1;
   if (state.round > RULES.roundLimit) {
     state.phase = PHASE.OVER;
-    state.phaseClock = 0;
-    state.winner = player.life === rival.life ? 'draw' : player.life > rival.life ? 'player' : 'rival';
-    logLine(state, `The lamps burn down. ${state.winner === 'player' ? 'You hold more light.' : state.winner === 'rival' ? 'The Court holds more light.' : 'Equal light: a draw.'}`, state.winner === 'player' ? 'good' : 'bad');
+    state.timer = 0;
+    state.winner = state.player.life > state.rival.life ? 'player' : state.rival.life > state.player.life ? 'rival' : 'tie';
+    state.banner = state.winner === 'player' ? 'THE KILN GOES COLD' : state.winner === 'rival' ? 'THE KILN TAKES YOU' : 'THE KILN WAITS';
+    pushLog(state, `Round limit reached at ${state.player.life} to ${state.rival.life}.`, 'dim');
     return;
   }
+  // Both sides draw back up to a full hand: the duel is about which cards you fly, not how many
+  // you happen to be holding, and a hand that never refills makes every late round a formality.
+  draw(state, 'player', Math.max(0, RULES.hand - state.player.hand.length));
+  draw(state, 'rival', Math.max(0, RULES.hand - state.rival.hand.length));
+  state.intent = chooseFlight(state.rival.hand, state.player.hand, state.mood);
+  state.result = null;
+  state.banner = null;
+  state.selected = [];
+  state.revealed = 0;
+  state.phase = PHASE.SELECT;
+  state.timer = 0;
+  pushLog(state, `ROUND ${state.round} — ${NAMES.rival} is thinking.`, 'dim');
+}
 
-  refillHand(state, 'player');
-  refillHand(state, 'rival');
-  state.phase = PHASE.PICK;
-  state.phaseClock = 0;
-  state.intent = intentLine(chooseFlight(state, state.random));
-  logLine(state, `Round ${state.round}. The lamps are trimmed; choose your flight.`, 'plain');
+/** Ends the duel on a life total of zero. */
+function checkOver(state) {
+  if (state.player.life <= 0 || state.rival.life <= 0) {
+    state.phase = PHASE.OVER;
+    state.timer = 0;
+    state.winner = state.player.life <= 0 ? 'rival' : 'player';
+    state.banner = state.winner === 'player' ? 'THE KILN GOES COLD' : 'THE KILN TAKES YOU';
+    pushLog(state, state.winner === 'player' ? "The Kilnmaster's glass cracks." : 'Your lantern goes out.', state.winner === 'player' ? 'player' : 'rival');
+    return true;
+  }
+  return false;
 }
 
 /**
- * Advances the duel's clock by `dt` seconds: this is where the Court's ~700 ms beats, the clash
- * pause and the settle pause live. Pure with respect to `dt` order, so a screenshot can run it
- * forward as many steps as it likes.
+ * Advances the duel by `dt` seconds. Nothing here reads the wall clock, so the same seed and the
+ * same number of steps always give the same table.
  */
 export function advance(state, dt) {
-  state.clock += dt;
-  state.phaseClock += dt;
-  for (const entry of state.floats) entry.age += dt;
-  state.floats = state.floats.filter((entry) => entry.age < entry.life);
-  state.shake = Math.max(0, state.shake - dt * 2.6);
-  state.flash = Math.max(0, state.flash - dt * 2.2);
+  ageFloats(state, dt);
+  state.shake = Math.max(0, state.shake - dt);
+  if (state.phase === PHASE.SELECT) return;
+  state.timer += dt;
+  if (state.phase === PHASE.OVER) return;
 
-  switch (state.phase) {
-    case PHASE.RIVAL_THINK:
-      if (state.phaseClock >= RULES.rivalBeatMs / 1000) planRivalFlight(state);
-      break;
-    case PHASE.RIVAL_FLY:
-      if (state.phaseClock >= RULES.rivalBeatMs / 1000) {
-        state.phaseClock = 0;
-        landBeat(state);
-        if (state.beatIndex >= state.beats.length) resolveRound(state);
-      }
-      break;
-    case PHASE.CLASH:
-      if (state.phaseClock >= 0.9) {
-        state.phase = PHASE.SETTLE;
-        state.phaseClock = 0;
-      }
-      break;
-    case PHASE.SETTLE:
-      if (state.phaseClock >= 0.7) settleRound(state);
-      break;
-    default:
-      break;
+  if (state.phase === PHASE.REVEAL) {
+    const flight = state.pending;
+    const due = Math.min(flight.length, Math.floor(state.timer / RULES.stoke) + 1);
+    while (state.revealed < due) {
+      state.revealed += 1;
+      const card = flight[state.revealed - 1];
+      state.rival.played.push(card);
+      const x = flightSlotX(state.revealed - 1) + CARDS.flight.w / 2;
+      addFloat(state, x, LAYOUT.rivalSlots.y + 34, `+${card.value + (card.suit === 'ember' ? 1 : 0)}`, '#ffd7b4', 30);
+    }
+    if (state.revealed >= flight.length && state.timer >= flight.length * RULES.stoke) {
+      state.phase = PHASE.CLASH;
+      state.timer = 0;
+      resolveClash(state);
+      checkOver(state);
+    }
+    return;
   }
+
+  if (state.phase === PHASE.CLASH) {
+    if (state.timer >= RULES.clashHold) {
+      state.phase = PHASE.BETWEEN;
+      state.timer = 0;
+    }
+    return;
+  }
+
+  if (state.phase === PHASE.BETWEEN) {
+    if (state.timer >= RULES.betweenHold) openRound(state);
+  }
+}
+
+/** Ages every floating number, dropping the ones that have faded. */
+function ageFloats(state, dt) {
+  for (const float of state.floats) float.age += dt;
+  state.floats = state.floats.filter((float) => float.age < float.life);
+}
+
+/** Steps the duel forward until `seconds` have passed, for the staged screenshot scenes. */
+export function run(state, seconds) {
+  const steps = Math.round(seconds / (1 / 60));
+  for (let index = 0; index < steps; index += 1) advance(state, 1 / 60);
+  return state;
+}
+
+/** The line the screen reader announces after a round. */
+export function spokenLine(state) {
+  if (state.phase === PHASE.OVER) {
+    return state.winner === 'player' ? 'You win. The kiln goes cold.' : 'You lose. The kiln takes you.';
+  }
+  if (state.phase === PHASE.SELECT) {
+    return `Round ${state.round}. You have ${state.player.life} life, the Kilnmaster ${state.rival.life}. Pick up to three cards.`;
+  }
+  if (state.phase === PHASE.CLASH || state.phase === PHASE.BETWEEN) return state.banner ?? '';
+  return `${NAMES.rival} reveals ${state.revealed} of ${state.pending.length}.`;
 }

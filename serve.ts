@@ -1,6 +1,6 @@
-// A tiny static server for game/ (Node 22, standard library only), so MOTHFALL can be played locally
-// without a build step: `node serve.ts` serves game/ on http://localhost:8080. It sends the MIME
-// types a browser game needs, refuses any path outside game/, and does nothing else.
+// A tiny static server for game/ (Node 22, standard library only), so CINDERGLASS can be played
+// locally with no build step: `node serve.ts` serves game/ on http://localhost:8080. It sends the
+// MIME types a browser game needs, refuses any path outside game/, and does nothing else.
 
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,39 +23,19 @@ const MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
-  '.wav': 'audio/wav',
 };
 
 createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost');
-  let pathname: string;
-  try {
-    pathname = decodeURIComponent(url.pathname);
-  } catch {
-    response.writeHead(400).end('bad request');
+  const path = normalize(decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+  const file = resolve(join(root, path));
+  if (!file.startsWith(root + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('not found');
     return;
   }
-  if (pathname.endsWith('/')) pathname += 'index.html';
-  const file = resolve(join(root, normalize(pathname)));
-  if (file !== root && !file.startsWith(root + sep)) {
-    response.writeHead(403).end('forbidden');
-    return;
-  }
-  let size: number;
-  try {
-    const stats = statSync(file);
-    if (!stats.isFile()) throw new Error('not a file');
-    size = stats.size;
-  } catch {
-    response.writeHead(404).end('not found');
-    return;
-  }
-  response.writeHead(200, {
-    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'content-length': size,
-    'cache-control': 'no-store',
-  });
+  response.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
   createReadStream(file).pipe(response);
-}).listen(port, '127.0.0.1', () => {
-  console.log(`MOTHFALL is on http://localhost:${port}`);
+}).listen(port, () => {
+  console.log(`CINDERGLASS on http://localhost:${port} — Ctrl-C to stop`);
 });

@@ -1,4 +1,4 @@
-// MOTHFALL: the program that hands the game in. The game is this repository's game/ folder, plain
+// CINDERGLASS: the program that hands the game in. The game is this repository's game/ folder, plain
 // static files (index.html and the ES modules under game/src/, no library, no network request). This
 // program copies game/ and screenshots/ to /output and writes /output/dossier.json, the summary the
 // judge reads, with the vendored make.fun library. Outside the grader, MAKEFUN_OUTPUT_DIR stands in
@@ -36,7 +36,7 @@ if (existsSync(join(here, 'screenshots'))) {
 
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log(`MOTHFALL handed in: ${join(out, 'dossier.json')}`);
+  console.log(`CINDERGLASS handed in: ${join(out, 'dossier.json')}`);
 } catch (error) {
   if (!(error instanceof DossierError)) throw error;
   console.error(`main.ts: no dossier.json written: ${error.message}`);

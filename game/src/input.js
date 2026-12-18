@@ -1,45 +1,82 @@
-// Input: the mouse picks cards, the keyboard does everything else. It only reports what happened
-// (which hand slot was clicked, which key) and the game decides what that means; nothing here
-// touches the duel.
-import { VIEW } from './config.js';
-import { handLayout } from './table.js';
+// Input: the mouse picks a hand card and the keys do everything else. The canvas is a fixed
+// 1280x800 table scaled into the window, so a click's window position is mapped back into table
+// coordinates here, and the same hit test serves the cards, the buttons and nothing else.
+import { CARDS, LAYOUT, VIEW, handSlotX } from './config.js';
 
-/** The hand slot under a point in view space, or -1. Read from the same layout that is painted. */
+/** The table coordinates of a pointer event, from the canvas's own box. */
+export function pointerAt(canvas, event) {
+  const box = canvas.getBoundingClientRect();
+  const x = ((event.clientX - box.left) / box.width) * VIEW.width;
+  const y = ((event.clientY - box.top) / box.height) * VIEW.height;
+  return { x, y };
+}
+
+/** The hand card under a table point, or -1: the topmost card wins, as the hand is drawn. */
 export function handSlotAt(state, x, y) {
-  const slots = handLayout(state);
-  for (let i = slots.length - 1; i >= 0; i -= 1) {
-    const slot = slots[i];
-    const y0 = slot.y - 14;
-    if (x >= slot.x && x <= slot.x + slot.w && y >= y0 && y <= slot.y + slot.h) return i;
+  const count = state.player.hand.length;
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const left = handSlotX(index, count);
+    if (x >= left && x <= left + CARDS.hand.w && y >= LAYOUT.hand.y - 18 && y <= LAYOUT.hand.y + CARDS.hand.h + 22) {
+      return index;
+    }
   }
   return -1;
 }
 
 /**
- * Wires the canvas to a `handlers` object: `click(x, y)`, `key(name)`, `move(x, y)` and `leave()`.
- * The canvas is 1280x800 in its own space and CSS-scaled to the window, so every event is mapped
- * back through its bounding rect.
+ * Wires the window's events to `app`. The app owns the state; this file only turns a key or a click
+ * into one call on it, and never draws.
  */
-export function bindInput(canvas, handlers) {
-  const toView = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * VIEW.width,
-      y: ((event.clientY - rect.top) / rect.height) * VIEW.height,
-    };
-  };
-  canvas.addEventListener('click', (event) => {
-    const point = toView(event);
-    handlers.click(point.x, point.y);
-  });
-  canvas.addEventListener('mousemove', (event) => {
-    const point = toView(event);
-    handlers.move(point.x, point.y);
-  });
-  canvas.addEventListener('mouseleave', () => handlers.leave());
+export function bindInput(app, canvas) {
   window.addEventListener('keydown', (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (handlers.key(name, event)) event.preventDefault();
+    if (event.repeat) return;
+    const key = event.key;
+    if (key >= '1' && key <= '9') {
+      app.pickByKey(Number.parseInt(key, 10) - 1);
+      event.preventDefault();
+      return;
+    }
+    if (key === 'Enter' || key === ' ') {
+      app.confirm();
+      event.preventDefault();
+      return;
+    }
+    if (key === 'Escape') {
+      app.clear();
+      event.preventDefault();
+      return;
+    }
+    if (key === 'r' || key === 'R') {
+      app.restart();
+      event.preventDefault();
+      return;
+    }
+    if (key === 't' || key === 'T') {
+      app.toTitle();
+      event.preventDefault();
+      return;
+    }
+    if (key === 'p' || key === 'P') {
+      app.togglePause();
+      event.preventDefault();
+    }
   });
+
+  canvas.addEventListener('mousemove', (event) => {
+    const point = pointerAt(canvas, event);
+    app.hover(handSlotAt(app.state, point.x, point.y));
+  });
+
+  canvas.addEventListener('mousedown', (event) => {
+    const point = pointerAt(canvas, event);
+    const slot = handSlotAt(app.state, point.x, point.y);
+    if (slot >= 0) {
+      app.pickByKey(slot);
+      return;
+    }
+    // A click on the table, off the hand, flies the picked cards: the whole table is the button.
+    app.clickTable(point.x, point.y);
+  });
+
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 }

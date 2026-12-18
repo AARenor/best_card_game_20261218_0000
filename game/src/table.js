@@ -1,731 +1,403 @@
-// The table itself: the night garden behind everything, the two chairs, the flight lines, the life
-// bars and the panels around the edges. It reads a duel state and paints it; it decides nothing.
-// Card positions come from `handLayout`, which the input layer uses too, so what is drawn is
-// exactly what is clickable.
-import { COUNTER, LAYOUT, PALETTE, RULES, SUIT_BY_KEY, SUITS, VIEW } from './config.js';
-import { drawCard, drawCardBack, drawSigil, drawSuitChip, roundRect } from './cards.js';
-import { PHASE, hoardSuitOf, selectionReadout } from './duel.js';
-import { flights } from './ai.js';
-import { clash } from './rules.js';
+// The table: every panel of a duel drawn from the state, in one place, so the still the judge sees
+// and the frames a player watches come from the same code. The order is back to front: the kiln
+// backdrop, the top bar, the rival's hand and its intent, both flights with their power, the wheel,
+// the life panel and its log, the hand, the combo key, and the floats over it all.
+import { CARDS, LAYOUT, PALETTE, RULES, SUITS, VIEW, flightSlotX, handSlotX } from './config.js';
+import { PHASE, NAMES, isSelected, rivalFlight } from './duel.js';
+import { cardBack, cardFace, emptySlot, heading, label, panel, roundRect, suitGlyph, wrapText } from './cards.js';
+import { comboKey } from './panels.js';
 
-/** A soft radial glow, used for lanterns and for the win flourish. */
-function glow(ctx, cx, cy, radius, color, alpha) {
-  const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = gradient;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** The night garden: a dark sky, a moon, reeds at the edges and drifting motes. */
+/** The kiln's glow and the table's grain: a still backdrop, drawn every frame. */
 export function drawBackdrop(ctx, time) {
-  const sky = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  sky.addColorStop(0, '#050b0d');
-  sky.addColorStop(0.45, '#0a1819');
-  sky.addColorStop(1, '#0e2224');
+  const sky = ctx.createRadialGradient(VIEW.width * 0.5, VIEW.height * 0.42, 60, VIEW.width * 0.5, VIEW.height * 0.5, 820);
+  sky.addColorStop(0, '#3a1c0c');
+  sky.addColorStop(0.45, '#1e110a');
+  sky.addColorStop(1, '#0a0705');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 
-  glow(ctx, 640, 470, 620, 'rgba(60, 140, 130, 0.20)', 1);
-  glow(ctx, 1120, 120, 260, 'rgba(160, 220, 200, 0.10)', 1);
-  glow(ctx, 120, 720, 300, 'rgba(232, 199, 120, 0.08)', 1);
+  // The kiln mouth: a low glow behind the middle of the table, breathing slowly.
+  const glow = ctx.createRadialGradient(VIEW.width * 0.5, 330, 10, VIEW.width * 0.5, 330, 320);
+  glow.addColorStop(0, `rgba(255, 140, 60, ${0.18 + Math.sin(time * 1.7) * 0.03})`);
+  glow.addColorStop(1, 'rgba(255, 110, 40, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(280, 40, 720, 600);
 
-  // A faint lattice of stems behind the table, so the dark is never empty.
-  ctx.save();
-  ctx.strokeStyle = 'rgba(120, 190, 170, 0.06)';
+  // The glass table's edge: a wide, faint ellipse under the cards.
+  ctx.strokeStyle = 'rgba(233, 180, 90, 0.10)';
   ctx.lineWidth = 2;
-  for (let i = 0; i < 14; i += 1) {
-    const x = 40 + i * 92;
-    ctx.beginPath();
-    ctx.moveTo(x, VIEW.height);
-    ctx.quadraticCurveTo(x + 30, 480, x - 18, 300 - (i % 3) * 40);
-    ctx.stroke();
-  }
-  ctx.restore();
+  ctx.beginPath();
+  ctx.ellipse(VIEW.width / 2, 470, 520, 250, 0, 0, Math.PI * 2);
+  ctx.stroke();
 
-  // Motes drifting up the garden, deterministic from the clock.
-  for (let i = 0; i < 26; i += 1) {
-    const phase = (time * 0.05 + i * 0.37) % 1;
-    const x = ((i * 137) % VIEW.width) + Math.sin(time * 0.6 + i) * 14;
-    const y = VIEW.height - phase * VIEW.height;
-    const alpha = 0.10 + 0.14 * Math.sin(phase * Math.PI);
+  // Embers drifting up, a slow field of specks; seeded by position only, so it never changes a frame.
+  ctx.fillStyle = 'rgba(255, 168, 90, 0.28)';
+  for (let index = 0; index < 42; index += 1) {
+    const base = index * 137.5;
+    const x = (base * 3.1) % VIEW.width;
+    const y = VIEW.height - ((base * 1.7 + time * (18 + (index % 5) * 9)) % VIEW.height);
+    const size = 1 + (index % 3) * 0.7;
     ctx.beginPath();
-    ctx.arc(x, y, 1.4 + (i % 3) * 0.6, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(190, 240, 220, ${alpha})`;
+    ctx.arc(x, y, size, 0, Math.PI * 2);
     ctx.fill();
   }
 }
 
-/** A panel: dark slate with a gold hairline and a title bar. */
-export function drawPanel(ctx, rect, title) {
-  ctx.save();
-  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12);
-  ctx.fillStyle = 'rgba(9, 22, 24, 0.9)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.26)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  if (title) {
-    ctx.fillStyle = PALETTE.gold;
-    ctx.font = '700 13px Georgia, serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(title.toUpperCase(), rect.x + 16, rect.y + 25);
-    ctx.strokeStyle = 'rgba(232, 199, 120, 0.22)';
+/** The bar across the top: the game's name, the round, and the two life totals as numbers. */
+export function drawTopBar(ctx, state) {
+  const rect = LAYOUT.topBar;
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.86)';
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.fillStyle = 'rgba(233, 180, 90, 0.34)';
+  ctx.fillRect(rect.x, rect.y + rect.h - 1, rect.w, 1);
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PALETTE.gold;
+  ctx.font = '700 26px "DejaVu Sans", sans-serif';
+  ctx.letterSpacing = '6px';
+  ctx.fillText('CINDERGLASS', 26, 34);
+  ctx.letterSpacing = '2px';
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.font = '600 11px "DejaVu Sans", sans-serif';
+  ctx.fillText('A DUEL AT THE KILN', 27, 53);
+  ctx.letterSpacing = '0px';
+
+  // The round, centred, with a pip for each round of the limit.
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.text;
+  ctx.font = '700 15px "DejaVu Sans", sans-serif';
+  const roundText = state.phase === PHASE.OVER ? 'DUEL OVER' : `ROUND ${state.round} OF ${RULES.roundLimit}`;
+  ctx.fillText(roundText, VIEW.width / 2, 32);
+  const pips = RULES.roundLimit;
+  const startX = VIEW.width / 2 - (pips * 11) / 2;
+  for (let index = 0; index < pips; index += 1) {
+    const on = index < state.rounds;
     ctx.beginPath();
-    ctx.moveTo(rect.x + 14, rect.y + 34);
-    ctx.lineTo(rect.x + rect.w - 14, rect.y + 34);
-    ctx.stroke();
+    ctx.arc(startX + index * 11 + 5, 48, 3.4, 0, Math.PI * 2);
+    ctx.fillStyle = on ? PALETTE.gold : 'rgba(246, 234, 210, 0.20)';
+    ctx.fill();
   }
-  ctx.restore();
+
+  // Life totals, right: the player's first, the rival's beside it, both big.
+  const showLife = (x, name, life, align) => {
+    ctx.textAlign = align;
+    ctx.fillStyle = PALETTE.textDim;
+    ctx.font = '600 11px "DejaVu Sans", sans-serif';
+    ctx.letterSpacing = '1.6px';
+    ctx.fillText(name, x, 28);
+    ctx.letterSpacing = '0px';
+    ctx.fillStyle = life <= 6 ? '#ff6b4a' : PALETTE.text;
+    ctx.font = '700 30px "DejaVu Sans", sans-serif';
+    ctx.fillText(String(life), x, 60);
+  };
+  showLife(1060, 'YOU', state.player.life, 'right');
+  showLife(1250, NAMES.rival, state.rival.life, 'right');
+  ctx.fillStyle = 'rgba(233, 180, 90, 0.30)';
+  ctx.fillRect(1090, 16, 1, 44);
 }
 
-/** A life bar: the number big, the bar under it, both in the owner's colour. */
-function lifeBar(ctx, x, y, w, life, label, align, color) {
-  const ratio = Math.max(0, Math.min(1, life / 20));
-  ctx.save();
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = align;
-  ctx.fillStyle = PALETTE.bone;
-  ctx.font = '700 13px Georgia, serif';
-  ctx.fillText(label.toUpperCase(), x, y - 12);
-  ctx.fillStyle = color;
-  ctx.font = '800 42px Georgia, serif';
-  ctx.fillText(String(Math.max(0, life)), x, y + 28);
-  const numberWidth = ctx.measureText('20').width;
-  ctx.font = '700 15px Georgia, serif';
-  ctx.fillStyle = PALETTE.dim;
-  const suffixX = align === 'right' ? x - numberWidth - 8 : x + numberWidth + 8;
-  ctx.fillText('/ 20', suffixX, y + 28);
+/** The rival's hand: face-down backs fanned with its count, and the deck beside it. */
+export function drawRivalHand(ctx, state) {
+  const rect = LAYOUT.rivalHand;
+  panel(ctx, rect);
+  heading(ctx, rect.x + 14, rect.y + 24, 'KILNMASTER HAND');
+  const count = state.rival.hand.length;
+  const left = rect.x + 16;
+  const top = rect.y + 38;
+  for (let index = 0; index < count; index += 1) {
+    cardBack(ctx, left + index * CARDS.rivalBack.step, top, CARDS.rivalBack.w, CARDS.rivalBack.h);
+  }
+  if (count === 0) label(ctx, left, top + 44, 'empty', { size: 12, colour: PALETTE.textDim });
+  label(ctx, rect.x + 14, rect.y + rect.h - 14, `${count} in hand · deck ${state.deck.length}`, { size: 11, colour: PALETTE.textDim });
+}
 
-  const barX = align === 'right' ? x - w : x;
-  roundRect(ctx, barX, y + 40, w, 10, 5);
+/** A flight on the table: three sockets, the played cards, and the power total beside them. */
+export function drawFlight(ctx, state, side) {
+  const isPlayer = side === 'player';
+  const slots = isPlayer ? LAYOUT.playerSlots : LAYOUT.rivalSlots;
+  const powerRect = isPlayer ? LAYOUT.playerPower : LAYOUT.rivalPower;
+  const who = state[side];
+  const played = who.played;
+
+  heading(ctx, slots.x, slots.y - (isPlayer ? 3 : 10), isPlayer ? 'YOUR FLIGHT' : 'ITS FLIGHT', isPlayer ? PALETTE.gold : '#d98a6a');
+  for (let index = 0; index < RULES.maxPlay; index += 1) {
+    const x = flightSlotX(index);
+    if (index < played.length) {
+      cardFace(ctx, played[index], x, slots.y + 4, CARDS.flight.w, CARDS.flight.h, { scale: 0.86, glow: 8 });
+    } else {
+      emptySlot(ctx, x, slots.y + 4, CARDS.flight.w, CARDS.flight.h, index);
+    }
+  }
+
+  // The power total, with the parts it is made of, so the number is never unexplained.
+  panel(ctx, powerRect, { fill: 'rgba(24, 14, 9, 0.8)' });
+  heading(ctx, powerRect.x + 12, powerRect.y + 24, 'POWER');
+  const score = isPlayer ? state.livePlayerScore : state.liveRivalScore;
+  const shown = score && score.cards > 0 ? score : null;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = isPlayer ? PALETTE.text : '#f0cdb8';
+  ctx.font = '700 46px "DejaVu Sans", sans-serif';
+  ctx.fillText(String(shown ? shown.power : 0), powerRect.x + 12, powerRect.y + 76);
+  const parts = shown ? shown.parts : ['nothing flown yet'];
+  let cursor = powerRect.y + 98;
+  for (const part of parts.slice(0, 4)) {
+    label(ctx, powerRect.x + 12, cursor, part, { size: 10, colour: PALETTE.textDim });
+    cursor += 14;
+  }
+  if (isPlayer && state.phase === PHASE.SELECT && state.selected.length > 0) {
+    label(ctx, powerRect.x + 12, powerRect.y + powerRect.h - 10, 'PRESS ENTER', { size: 9.5, colour: PALETTE.gold });
+  }
+}
+
+/** The rival's intent: what it will fly, how many cards, and the sentence it says. */
+export function drawIntent(ctx, state) {
+  const rect = LAYOUT.intent;
+  panel(ctx, rect, { fill: 'rgba(40, 16, 10, 0.82)', edge: 'rgba(217, 138, 106, 0.45)' });
+  heading(ctx, rect.x + 12, rect.y + 24, 'ITS INTENT', '#e8a07a');
+
+  if (state.phase === PHASE.SELECT || state.phase === PHASE.REVEAL) {
+    const flight = rivalFlight(state);
+    const lead = flight.length > 0 ? flight.reduce((best, card) => (card.value > best.value ? card : best), flight[0]) : null;
+    label(ctx, rect.x + 12, rect.y + 56, `${flight.length} CARD${flight.length === 1 ? '' : 'S'}`, { size: 20, weight: 700, colour: PALETTE.text });
+    if (lead) {
+      const suit = SUITS.find((entry) => entry.id === lead.suit);
+      if (suit) suitGlyph(ctx, suit.id, rect.x + 118, rect.y + 50, 20, suit.colour);
+      label(ctx, rect.x + 134, rect.y + 56, lead.wild ? 'PRISM' : suit.name, { size: 13, weight: 700, colour: suit ? suit.colour : PALETTE.gold });
+    }
+    wrapText(ctx, rect.x + 12, rect.y + 82, state.intent ? state.intent.reason : '', rect.w - 24, { size: 11.5, colour: '#f0d2c0', lineHeight: 15 });
+  } else if (state.result) {
+    // Once the flights are face up, the panel stops promising and reports: what it led with, what
+    // you led with, and whether the wheel paid either side.
+    const result = state.result;
+    const rivalLead = result.rivalLead === null ? 'NO SUIT' : result.rivalLead.toUpperCase();
+    label(ctx, rect.x + 12, rect.y + 56, `${result.rival.power} POWER`, { size: 20, weight: 700, colour: '#f0cdb8' });
+    label(ctx, rect.x + 12, rect.y + 78, `IT LED ${rivalLead}`, { size: 11, weight: 700, colour: '#e8a07a' });
+    const youLead = result.playerLead === null ? 'NO SUIT' : result.playerLead.toUpperCase();
+    label(ctx, rect.x + 12, rect.y + 94, `YOU LED ${youLead}`, { size: 11, weight: 700, colour: PALETTE.gold });
+    const edge = result.player.edgeBonus > 0 ? 'The wheel paid you.' : result.rival.edgeBonus > 0 ? 'The wheel paid it.' : 'Neither lead paid.';
+    label(ctx, rect.x + 12, rect.y + 112, edge, { size: 10.5, colour: PALETTE.textDim });
+  }
+  // Its deck and discard, so the resource is visible.
+  label(ctx, rect.x + 12, rect.y + rect.h - 12, `DECK ${state.deck.length} · SPENT ${state.discard.length}`, { size: 9.5, colour: PALETTE.textDim });
+}
+
+/** The wheel: which suit answers which, and the four printed roles, as one picture. */
+export function drawWheel(ctx, state) {
+  const rect = LAYOUT.wheel;
+  panel(ctx, rect);
+  heading(ctx, rect.x + 12, rect.y + 22, 'THE WHEEL');
+  // The wheel itself, small, at the top left of the panel: four glyphs round a ring, +3 in the hub.
+  const cx = rect.x + 46;
+  const cy = rect.y + 72;
+  const radius = 26;
+  SUITS.forEach((suit, index) => {
+    const angle = (Math.PI / 2) * index - Math.PI / 2;
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+    suitGlyph(ctx, suit.id, x, y, 18, suit.colour);
+    const nextAngle = angle + Math.PI / 2;
+    const nx = cx + Math.cos(nextAngle) * radius;
+    const ny = cy + Math.sin(nextAngle) * radius;
+    ctx.strokeStyle = 'rgba(233, 180, 90, 0.28)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x + (nx - x) * 0.32, y + (ny - y) * 0.32);
+    ctx.lineTo(nx + (x - nx) * 0.32, ny + (y - ny) * 0.32);
+    ctx.stroke();
+  });
+  label(ctx, cx, cy + 4, '+3', { size: 13, weight: 700, colour: PALETTE.gold, align: 'center' });
+  label(ctx, cx, cy + 40, 'THE LEAD', { size: 8.5, colour: PALETTE.textDim, align: 'center' });
+
+  // The roles, one line each, down the right of the wheel.
+  let cursor = rect.y + 44;
+  for (const suit of SUITS) {
+    suitGlyph(ctx, suit.id, rect.x + 110, cursor - 4, 12, suit.colour);
+    label(ctx, rect.x + 122, cursor, suit.name, { size: 10, weight: 700, colour: suit.colour });
+    label(ctx, rect.x + 122, cursor + 13, suit.role, { size: 9, colour: PALETTE.textDim });
+    cursor += 29;
+  }
+}
+
+/** The combo key: the printed table of what a flight's shape is worth. */
+export function drawComboKey(ctx, state) {
+  comboKey(ctx, LAYOUT.comboKey, state.liveCombo);
+}
+
+/** The player's life, its bar, its guard, and the Kilnmaster's life under it. */
+export function drawLifePanel(ctx, state) {
+  const rect = LAYOUT.life;
+  panel(ctx, rect);
+  heading(ctx, rect.x + 14, rect.y + 24, 'YOUR LANTERN');
+  ctx.textAlign = 'left';
+  ctx.fillStyle = state.player.life <= 6 ? '#ff6b4a' : PALETTE.text;
+  ctx.font = '700 42px "DejaVu Sans", sans-serif';
+  ctx.fillText(String(state.player.life), rect.x + 14, rect.y + 72);
+  label(ctx, rect.x + 62, rect.y + 72, `/ ${RULES.life} LIFE`, { size: 12, colour: PALETTE.textDim });
+  const guard = state.player.played.filter((card) => card.suit === 'salt').length * RULES.ward;
+  label(ctx, rect.x + rect.w - 14, rect.y + 72, guard > 0 ? `WARD ${guard}` : 'NO WARD', { size: 11, weight: 700, colour: guard > 0 ? '#5fc9e4' : PALETTE.textDim, align: 'right' });
+  const barY = rect.y + 88;
+  roundRect(ctx, rect.x + 14, barY, rect.w - 28, 12, 6);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.fill();
-  const fillW = Math.max(0, (w - 2) * ratio);
-  if (fillW > 1) {
-    roundRect(ctx, align === 'right' ? barX + w - 1 - fillW : barX + 1, y + 41, fillW, 8, 4);
-    ctx.fillStyle = color;
-    ctx.fill();
-  }
-  ctx.restore();
+  const share = Math.max(0, state.player.life / RULES.life);
+  roundRect(ctx, rect.x + 14, barY, Math.max(12, (rect.w - 28) * share), 12, 6);
+  ctx.fillStyle = state.player.life <= 6 ? '#d24a33' : '#e9b45a';
+  ctx.fill();
+
+  // The Kilnmaster's life, so both totals are in one panel as well as in the top bar.
+  label(ctx, rect.x + 14, rect.y + 126, 'THE KILNMASTER', { size: 11, colour: PALETTE.textDim });
+  label(ctx, rect.x + rect.w - 14, rect.y + 126, `${state.rival.life} / ${RULES.life}`, { size: 14, weight: 700, colour: '#f0cdb8', align: 'right' });
+  const rivalBar = rect.y + 136;
+  roundRect(ctx, rect.x + 14, rivalBar, rect.w - 28, 8, 4);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+  ctx.fill();
+  roundRect(ctx, rect.x + 14, rivalBar, Math.max(10, (rect.w - 28) * Math.max(0, state.rival.life / RULES.life)), 8, 4);
+  ctx.fillStyle = '#d9583c';
+  ctx.fill();
 }
 
-/** The top bar: both lanterns, the round, and the Court's name. */
-export function drawTopBar(ctx, state) {
-  const bar = LAYOUT.topBar;
-  ctx.save();
-  const gradient = ctx.createLinearGradient(0, 0, 0, bar.h);
-  gradient.addColorStop(0, 'rgba(8, 20, 22, 0.97)');
-  gradient.addColorStop(1, 'rgba(8, 20, 22, 0.74)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, VIEW.width, bar.h);
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.32)';
-  ctx.beginPath();
-  ctx.moveTo(0, bar.h - 0.5);
-  ctx.lineTo(VIEW.width, bar.h - 0.5);
-  ctx.stroke();
+/** The duel log, its own panel beside the hand so no line ever runs under a card. */
+export function drawLog(ctx, state) {
+  const rect = LAYOUT.log;
+  panel(ctx, rect);
+  heading(ctx, rect.x + 14, rect.y + 24, 'THE KILN REMEMBERS', PALETTE.goldDim, 12);
+  let cursor = rect.y + 48;
+  for (const entry of state.log.slice(0, 6)) {
+    const colour = entry.tone === 'player' ? '#ffd7b4' : entry.tone === 'rival' ? '#ff9b7a' : PALETTE.textDim;
+    cursor = wrapText(ctx, rect.x + 14, cursor, entry.text, rect.w - 28, { size: 11.5, colour, lineHeight: 15 });
+  }
+}
 
-  lifeBar(ctx, 34, 44, 196, state.player.life, 'Your lantern', 'left', PALETTE.cyan);
-  lifeBar(ctx, VIEW.width - 34, 44, 196, state.rival.life, state.rivalName, 'right', PALETTE.rose);
+/** The player's hand: the big readable cards, picked ones lifted and glowing. */
+export function drawHand(ctx, state) {
+  const hand = state.player.hand;
+  const count = hand.length;
+  if (count === 0) {
+    label(ctx, LAYOUT.hand.x + LAYOUT.hand.w / 2, LAYOUT.hand.y + 60, 'Your hand is empty.', { size: 14, colour: PALETTE.textDim, align: 'center' });
+    return;
+  }
+  hand.forEach((card, index) => {
+    const x = handSlotX(index, count);
+    const picked = isSelected(state, index);
+    const y = LAYOUT.hand.y + (picked ? -12 : 0);
+    cardFace(ctx, card, x, y, CARDS.hand.w, CARDS.hand.h, { scale: 1, picked, glow: picked ? 22 : 0 });
+    // The key that picks it, printed on a small tab under the card.
+    ctx.fillStyle = picked ? PALETTE.gold : 'rgba(0, 0, 0, 0.5)';
+    roundRect(ctx, x + CARDS.hand.w / 2 - 10, y + CARDS.hand.h + 2, 20, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = picked ? '#1a1008' : PALETTE.textDim;
+    ctx.font = '700 10px "DejaVu Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(index + 1), x + CARDS.hand.w / 2, y + CARDS.hand.h + 10);
+  });
+}
 
-  // The round badge in the middle, on its own little plate.
-  const cx = VIEW.width / 2;
-  roundRect(ctx, cx - 64, 12, 128, 78, 10);
-  ctx.fillStyle = 'rgba(232, 199, 120, 0.10)';
+/** The verdict strip between the two flights: what the last clash did, in one line. */
+export function drawBanner(ctx, state) {
+  const rect = LAYOUT.banner;
+  if (!state.banner) {
+    label(ctx, rect.x + rect.w / 2, rect.y + 26, 'FLY UP TO THREE CARDS — THE HIGHER POWER TAKES THE DIFFERENCE', { size: 11, colour: 'rgba(185, 164, 136, 0.7)', align: 'center' });
+    return;
+  }
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
+  ctx.fillStyle = state.result && state.result.winner === 'player' ? 'rgba(233, 180, 90, 0.20)' : 'rgba(217, 88, 60, 0.20)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.45)';
+  ctx.strokeStyle = state.result && state.result.winner === 'player' ? 'rgba(233, 180, 90, 0.6)' : 'rgba(217, 88, 60, 0.6)';
   ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.fillStyle = PALETTE.gold;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = '700 12px Georgia, serif';
-  ctx.fillText('ROUND', cx, 36);
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '800 38px Georgia, serif';
-  ctx.fillText(String(state.round), cx, 74);
-  ctx.font = '600 11px Georgia, serif';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.fillText(`of ${state.roundLimit}`, cx, 88);
-  ctx.restore();
+  label(ctx, rect.x + rect.w / 2, rect.y + 23, state.banner, {
+    size: 14,
+    weight: 700,
+    colour: PALETTE.text,
+    align: 'center',
+  });
 }
 
-/** The Court's hand: a fan of sealed backs, with its count spelled out beside them. */
-export function drawRivalHand(ctx, state) {
-  const area = LAYOUT.rivalHand;
-  const cards = state.rival.hand;
-  const w = 44;
-  const h = 62;
-  const reserved = 250;
-  const gap = cards.length > 1 ? Math.min(26, (area.w - reserved - w) / (cards.length - 1)) : 0;
-  const total = cards.length > 0 ? w + gap * (cards.length - 1) : 0;
-  const startX = area.x + 20 + (area.w - reserved - total) / 2;
-  const y = area.y + 14;
-  ctx.save();
-  ctx.fillStyle = PALETTE.rose;
-  ctx.font = '700 12px Georgia, serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText('THE COURT HOLDS', area.x + 14, area.y + 22);
-  for (let i = 0; i < cards.length; i += 1) {
-    drawCardBack(ctx, startX + i * gap, y, w, h, { alpha: 0.96 });
-  }
-  // Its deck and discard, small, at the right end of the row.
-  const pileX = area.x + area.w - 196;
-  drawCardBack(ctx, pileX, y + 2, w, h, { alpha: 0.8 });
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = '600 11px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${cards.length} in hand`, pileX + w / 2, y + h + 12);
-  ctx.textAlign = 'left';
-  ctx.fillText(`Deck ${state.rival.deck.length}`, pileX + 58, y + 26);
-  ctx.fillText(`Spent ${state.rival.discard.length}`, pileX + 58, y + 46);
-  ctx.restore();
-}
+/** The bottom bar: the controls, the picked flight and the prompt for what to do next. */
+export function drawBottomBar(ctx, state) {
+  const rect = LAYOUT.bottomBar;
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.9)';
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.fillStyle = 'rgba(233, 180, 90, 0.28)';
+  ctx.fillRect(rect.x, rect.y, rect.w, 1);
 
-/** A row of cards centred in an area, with a caption above it. */
-function flightRow(ctx, cards, area, caption, opts = {}) {
-  const layout = LAYOUT.flightCard;
-  const n = Math.max(1, cards.length);
-  const gap = 14;
-  const total = cards.length * layout.w + (n - 1) * gap;
-  const startX = area.x + (area.w - total) / 2;
-  const y = area.y + 8;
-  ctx.save();
-  ctx.fillStyle = opts.captionColor ?? PALETTE.dim;
-  ctx.font = '700 12px Georgia, serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(caption, area.x + 16, area.y + 20);
-  if (cards.length === 0) {
-    ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
-    ctx.setLineDash([6, 8]);
-    roundRect(ctx, area.x + 16, area.y + 28, area.w - 32, area.h - 40, 10);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(207, 216, 205, 0.34)';
-    ctx.font = 'italic 14px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(opts.empty ?? '', area.x + area.w / 2, area.y + area.h / 2 + 12);
-  }
-  for (let i = 0; i < cards.length; i += 1) {
-    drawCard(ctx, cards[i], startX + i * (layout.w + gap), y, layout.w, layout.h, opts.cardOpts ?? {});
-  }
-  ctx.restore();
-}
-
-/** The Court's flight: cards flip up one beat at a time as they land. */
-export function drawRivalFlight(ctx, state) {
-  const area = LAYOUT.rivalFlight;
-  const layout = LAYOUT.flightCard;
-  const landing = state.phase === PHASE.RIVAL_FLY;
-  const shown = landing ? state.beats.filter((beat) => beat.shown).map((beat) => beat.card) : state.rival.flight;
-  const placeholders = landing ? Math.max(0, state.beats.length - shown.length) : 0;
-  const count = shown.length + placeholders;
-  const gap = 14;
-  const total = count * layout.w + Math.max(0, count - 1) * gap;
-  const startX = area.x + (area.w - total) / 2;
-  const y = area.y + 8;
-
-  ctx.save();
-  ctx.fillStyle = PALETTE.rose;
-  ctx.font = '700 12px Georgia, serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(`${state.rivalName.toUpperCase()} FLIES`, area.x + 16, area.y + 20);
-
-  if (count === 0) {
-    ctx.strokeStyle = 'rgba(240, 97, 143, 0.18)';
-    ctx.setLineDash([6, 8]);
-    roundRect(ctx, area.x + 16, area.y + 28, area.w - 32, area.h - 40, 10);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(207, 216, 205, 0.3)';
-    ctx.font = 'italic 14px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('the Court has not flown yet', area.x + area.w / 2, area.y + area.h / 2 + 12);
-  }
-  for (let i = 0; i < shown.length; i += 1) {
-    // A landing card slides up and settles: its newest beat is lifted by the beat's own clock.
-    const newest = landing && i === shown.length - 1;
-    const t = newest ? Math.min(1, state.phaseClock / (RULES.rivalBeatMs / 1000)) : 1;
-    const lift = newest ? (1 - t) * 26 : 0;
-    drawCard(ctx, shown[i], startX + i * (layout.w + gap), y + lift, layout.w, layout.h, { alpha: newest ? 0.45 + 0.55 * t : 1 });
-  }
-  for (let i = 0; i < placeholders; i += 1) {
-    drawCardBack(ctx, startX + (shown.length + i) * (layout.w + gap), y, layout.w, layout.h, { alpha: 0.5 });
-  }
-
-  // The Court's running total at the right end of the row, once it has flown anything.
-  if (shown.length > 0) {
-    const power = landing ? state.beats[Math.max(0, shown.length - 1)].power : (state.lastClash?.rival.power ?? 0);
-    ctx.fillStyle = PALETTE.rose;
-    ctx.font = '800 26px Georgia, serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(String(power), area.x + area.w - 20, area.y + 52);
-    ctx.fillStyle = PALETTE.dim;
-    ctx.font = '700 10px Georgia, serif';
-    ctx.fillText('POWER', area.x + area.w - 20, area.y + 68);
-  }
-  ctx.restore();
-}
-
-/** The clash strip between the two flights: the two powers and the margin. */
-export function drawClashStrip(ctx, state) {
-  const area = LAYOUT.clashStrip;
-  const readout = selectionReadout(state);
-  const mine = state.player.flight.length > 0 ? (state.lastClash?.player.power ?? readout.power) : readout.power;
-  const theirs = state.rival.flight.length > 0 ? (state.lastClash?.rival.power ?? 0) : 0;
-  const settled = state.phase === PHASE.CLASH || state.phase === PHASE.SETTLE || state.phase === PHASE.OVER;
-
-  ctx.save();
-  roundRect(ctx, area.x + 8, area.y + 3, area.w - 16, area.h - 6, 9);
-  ctx.fillStyle = 'rgba(4, 11, 12, 0.72)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.font = '800 24px Georgia, serif';
-  ctx.fillStyle = PALETTE.cyan;
-  ctx.fillText(String(mine), area.x + 28, area.y + area.h / 2);
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.fillText('YOU', area.x + 28 + ctx.measureText('00').width + 44, area.y + area.h / 2);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = PALETTE.rose;
-  ctx.font = '800 24px Georgia, serif';
-  ctx.fillText(String(theirs), area.x + area.w - 28, area.y + area.h / 2);
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.fillText('COURT', area.x + area.w - 28 - 44, area.y + area.h / 2);
-
-  // The counter wheel, small, in the middle of the strip: it is the rule that decides a close clash,
-  // so it belongs on the table rather than only in the side key.
-  const wheelX = area.x + area.w / 2;
-  const wheelY = area.y + area.h / 2;
-  if (settled && state.lastClash !== null) {
-    const result = state.lastClash;
-    const text = result.winner === 'player' ? `+${result.margin}` : result.winner === 'rival' ? `-${Math.abs(result.margin)}` : 'EVEN';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = result.winner === 'player' ? PALETTE.good : result.winner === 'rival' ? PALETTE.danger : PALETTE.gold;
-    ctx.font = '800 22px Georgia, serif';
-    ctx.fillText(text, wheelX, wheelY - 2);
-    ctx.font = '700 9px Georgia, serif';
-    ctx.fillStyle = 'rgba(207, 216, 205, 0.55)';
-    ctx.fillText('MARGIN', wheelX, wheelY + 14);
+  let prompt;
+  let tone = PALETTE.text;
+  if (state.phase === PHASE.SELECT) {
+    const picked = state.selected.length;
+    prompt = picked === 0
+      ? 'CLICK A CARD OR PRESS 1-5 — ENTER HOLDS AND DRAWS ONE'
+      : `${picked} CARD${picked === 1 ? '' : 'S'} PICKED — ENTER FLIES THEM · ESC CLEARS`;
+    tone = picked === 0 ? PALETTE.textDim : PALETTE.gold;
+  } else if (state.phase === PHASE.REVEAL) {
+    prompt = 'THE KILNMASTER TURNS ITS FLIGHT OVER, ONE CARD AT A TIME';
+    tone = '#e8a07a';
+  } else if (state.phase === PHASE.CLASH || state.phase === PHASE.BETWEEN) {
+    prompt = state.banner ?? '';
+    tone = PALETTE.gold;
   } else {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(232, 199, 120, 0.75)';
-    ctx.font = '700 13px Georgia, serif';
-    ctx.fillText('THE  CLASH', wheelX, wheelY);
+    prompt = 'PRESS ENTER TO DUEL AGAIN';
+    tone = PALETTE.gold;
   }
-  ctx.restore();
-}
-
-/** The player's flight: the cards committed this round. */
-export function drawPlayerFlight(ctx, state) {
-  flightRow(ctx, state.player.flight, LAYOUT.playerFlight, 'YOUR FLIGHT', {
-    captionColor: PALETTE.cyan,
-    empty: 'pick up to three cards below, then press Space to fly them',
-  });
-  // While the pick is open, the best flight in hand is named at the row's right edge: the game's
-  // rules are solvable, and a player who wants the answer can see what it is worth before flying.
-  if (state.phase !== PHASE.PICK) return;
-  const best = bestFlight(state);
-  if (best === null) return;
-  const area = LAYOUT.playerFlight;
-  ctx.save();
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = 'rgba(232, 199, 120, 0.9)';
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillText('BEST IN HAND', area.x + area.w - 16, area.y + 18);
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '800 15px Georgia, serif';
-  ctx.fillText(`${best.power} power`, area.x + area.w - 16, area.y + 36);
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = '600 10px Georgia, serif';
-  ctx.fillText(best.names, area.x + area.w - 16, area.y + 50);
-  ctx.restore();
-}
-
-/**
- * The strongest flight the player could make right now, scored by the same rules the Court uses:
- * the highest power, and among equals the one that reads the Court's hoard. Null when the hand is
- * empty. It is a hint, never an action: nothing here changes the duel.
- */
-export function bestFlight(state) {
-  if (state.player.hand.length === 0) return null;
-  const hoard = state.readHoard ?? hoardSuitOf(state);
-  let best = null;
-  let bestPower = -1;
-  for (const flight of flights(state.player.hand, RULES.maxPlay)) {
-    const result = clash(flight, state.rival.hand, hoard);
-    const power = result.player.power;
-    if (power > bestPower) {
-      bestPower = power;
-      best = { power, names: flight.map((card) => `${SUIT_BY_KEY[card.suit].name} ${card.value}`).join(' · ') };
-    }
-  }
-  return best;
-}
-
-/**
- * Where every hand card sits, and the order they are painted in. Shared with input.js so the card
- * under the pointer is the card that is chosen.
- */
-export function handLayout(state) {
-  const area = LAYOUT.playerHand;
-  const cards = state.player.hand;
-  const layout = LAYOUT.handCard;
-  // Five cards never overlap: every value and suit must be readable in a still frame.
-  const gap = cards.length > 1 ? Math.min(layout.w + 12, (area.w - 24 - layout.w) / (cards.length - 1)) : 0;
-  const total = cards.length > 0 ? layout.w + gap * (cards.length - 1) : 0;
-  const startX = area.x + (area.w - total) / 2;
-  const baseY = area.y + 24;
-  return cards.map((card, i) => {
-    const chosen = state.selected.includes(card.id);
-    const arc = Math.sin(((i + 0.5) / Math.max(1, cards.length)) * Math.PI) * 5;
-    return {
-      card,
-      index: i,
-      x: startX + i * gap,
-      y: baseY - (chosen ? 16 : 0) - arc,
-      w: layout.w,
-      h: layout.h,
-      chosen,
-    };
-  });
-}
-
-/** The player's hand: cards laid in a shallow arc, lifted on hover and outlined when chosen. */
-export function drawHand(ctx, state, hover) {
-  const area = LAYOUT.playerHand;
-  const slots = handLayout(state);
-  ctx.save();
-  ctx.fillStyle = PALETTE.cyan;
-  ctx.font = '700 12px Georgia, serif';
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText('YOUR HAND', area.x + 16, area.y + 20);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = '600 12px Georgia, serif';
-  ctx.fillText(`Deck ${state.player.deck.length}   ·   Spent ${state.player.discard.length}`, area.x + area.w - 16, area.y + 20);
+  ctx.font = '700 12px "DejaVu Sans", sans-serif';
+  ctx.fillStyle = tone;
+  ctx.letterSpacing = '1.4px';
+  ctx.fillText(prompt, 26, rect.y + 27);
+  ctx.letterSpacing = '0px';
 
-  for (const slot of slots) {
-    const lift = slot.chosen ? 22 : hover === slot.index ? 14 : 0;
-    const y = slot.y - (hover === slot.index && !slot.chosen ? 14 : 0);
-    drawCard(ctx, slot.card, slot.x, y, slot.w, slot.h, { selected: slot.chosen, lift: lift / 4 });
-    if (slot.chosen) {
-      const badgeY = y - 10;
-      ctx.beginPath();
-      ctx.arc(slot.x + slot.w / 2, badgeY, 12, 0, Math.PI * 2);
-      ctx.fillStyle = PALETTE.gold;
-      ctx.fill();
-      ctx.fillStyle = PALETTE.ink;
-      ctx.font = '800 14px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(state.selected.indexOf(slot.card.id) + 1), slot.x + slot.w / 2, badgeY + 1);
-    }
+  // The picked flight's worth, at the right, so the decision has a number while it is made.
+  if (state.phase === PHASE.SELECT && state.selected.length > 0) {
+    const live = state.livePlayerScore;
+    label(ctx, VIEW.width - 26, rect.y + 20, `THIS FLIGHT: ${live ? live.power : 0} POWER`, { size: 12, weight: 700, colour: PALETTE.gold, align: 'right' });
+    label(ctx, VIEW.width - 26, rect.y + 35, state.liveCombo ? state.liveCombo.summary : '', { size: 9.5, colour: PALETTE.textDim, align: 'right' });
+  } else {
+    label(ctx, VIEW.width - 26, rect.y + 27, 'CLICK CARD · ENTER FLY · ESC CLEAR · R RESTART', { size: 10.5, colour: PALETTE.textDim, align: 'right' });
   }
-  ctx.restore();
 }
 
-/** The Court's intent panel: what it means to do, and how much of each suit it is holding. */
-export function drawIntentPanel(ctx, state) {
-  const area = LAYOUT.intent;
-  drawPanel(ctx, area, 'The Court intends');
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '600 15px Georgia, serif';
-  const lines = wrap(state.intent, 240, ctx);
-  lines.slice(0, 3).forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 58 + i * 19));
-
-  // What its flight will cost you: the threat, named in the player's terms.
-  const threat = threatLine(state);
-  if (threat !== '') {
-    ctx.fillStyle = PALETTE.gold;
-    ctx.font = '700 10px Georgia, serif';
-    ctx.fillText('READ IT', area.x + 16, area.y + 124);
-    ctx.fillStyle = PALETTE.bone;
-    ctx.font = '600 12px Georgia, serif';
-    wrap(threat, 240, ctx).slice(0, 2).forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 141 + i * 15));
-  }
-
-  // Its suit tally, as four chips in a row with the count beside each: compact and readable.
-  const tally = SUITS.map((suit) => ({ suit: suit.key, count: state.rival.hand.filter((card) => card.suit === suit.key).length }));
-  tally.forEach((entry, i) => {
-    const x = area.x + 26 + i * 62;
-    const y = area.y + 188;
-    drawSuitChip(ctx, entry.suit, x, y, 8);
-    ctx.fillStyle = entry.count > 0 ? PALETTE.parchment : PALETTE.dim;
-    ctx.font = '800 13px Georgia, serif';
-    ctx.fillText(String(entry.count), x + 14, y + 5);
-  });
-  ctx.restore();
-}
-
-/**
- * The one sentence that makes the Court's plan counterable: which suit it hoards, which of your
- * suits smothers it, and what answering that is worth. The panel, the clash and the Court's own
- * plan all read the same fact (`hoardSuitOf`), so what it says is what it will do.
- */
-export function threatLine(state) {
-  // At the pick the panel reads the Court's live hand; through the clash it keeps the read frozen at
-  // the moment the flight was locked in, so the still shows the decision the player made.
-  const hoard = state.readHoard ?? hoardSuitOf(state);
-  const size = state.readHoard !== null ? state.readHoardSize : state.rival.hand.length;
-  if (size === 0) return '';
-  if (hoard === null) return `Its hand is thin: ${size} cards left.`;
-  const hoardSuit = SUIT_BY_KEY[hoard];
-  const answer = SUITS.find((entry) => COUNTER[entry.key] === hoard);
-  return `It hoards ${hoardSuit.name}; lead ${answer?.name ?? 'wide'} to smother it (+${RULES.readBonus} power).`;
-}
-
-/** The key panel: the four suits, the counter wheel, and the combos, all printable at a glance. */
-export function drawKeyPanel(ctx) {
-  const area = LAYOUT.key;
-  drawPanel(ctx, area, 'The garden key');
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  // The four flames with their role.
-  SUITS.forEach((suit, i) => {
-    const y = area.y + 58 + i * 36;
-    drawSuitChip(ctx, suit.key, area.x + 28, y - 4, 12);
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.font = '700 14px Georgia, serif';
-    ctx.fillText(suit.name, area.x + 48, y);
-    ctx.fillStyle = PALETTE.dim;
-    ctx.font = '600 11px Georgia, serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(suit.role, area.x + area.w - 16, y);
-    ctx.textAlign = 'left';
-  });
-
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
-  ctx.beginPath();
-  ctx.moveTo(area.x + 14, area.y + 202);
-  ctx.lineTo(area.x + area.w - 14, area.y + 202);
-  ctx.stroke();
-
-  // The counter wheel: four chips in a diamond with the ring between them.
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillText('COUNTER WHEEL', area.x + 16, area.y + 222);
-  const cx = area.x + area.w / 2;
-  const cy = area.y + 264;
-  const ring = [['ember', -1, -1], ['gloom', 1, -1], ['dew', 1, 1], ['thorn', -1, 1]];
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.35)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 32, 0, Math.PI * 2);
-  ctx.stroke();
-  for (const [key, dx, dy] of ring) drawSuitChip(ctx, key, cx + dx * 32, cy + dy * 25, 13);
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = '600 10px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Ember > Gloom > Dew > Thorn > Ember', cx, cy + 60);
-  ctx.fillText('the winner takes +3 power', cx, cy + 74);
-
-  ctx.textAlign = 'left';
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
-  ctx.beginPath();
-  ctx.moveTo(area.x + 14, area.y + 346);
-  ctx.lineTo(area.x + area.w - 14, area.y + 346);
-  ctx.stroke();
-
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillText('COMBOS', area.x + 16, area.y + 368);
-  const comboList = [
-    ['Brood', 'three of one suit', '+3'],
-    ['Run', 'three values in a row', '+5'],
-    ['Twins', 'two cards of a value', '+4'],
-  ];
-  comboList.forEach(([name, how, bonus], i) => {
-    const y = area.y + 388 + i * 17;
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.font = '700 12px Georgia, serif';
-    ctx.fillText(name, area.x + 16, y);
-    ctx.fillStyle = PALETTE.dim;
-    ctx.font = '600 11px Georgia, serif';
-    ctx.fillText(how, area.x + 72, y);
-    ctx.fillStyle = PALETTE.gold;
-    ctx.textAlign = 'right';
-    ctx.fillText(bonus, area.x + area.w - 16, y);
-    ctx.textAlign = 'left';
-  });
-
-  // The read: the one rule that rewards watching the Court rather than counting your own sum.
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.18)';
-  ctx.beginPath();
-  ctx.moveTo(area.x + 14, area.y + 432);
-  ctx.lineTo(area.x + area.w - 14, area.y + 432);
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillText('THE READ', area.x + 16, area.y + 452);
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '600 12px Georgia, serif';
-  wrap('Lead the suit that smothers the Court\'s hoard for +2 power.', area.w - 32, ctx)
-    .slice(0, 3)
-    .forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 470 + i * 16));
-  ctx.restore();
-}
-
-/** The duel log on the left: the last few lines, newest at the bottom. */
-export function drawLog(ctx, state) {
-  const area = LAYOUT.leftPanel;
-  drawPanel(ctx, area, 'Duel log');
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  const lines = [];
-  for (const entry of state.log) {
-    const weight = entry.tone === 'good' || entry.tone === 'bad' || entry.tone === 'rival' ? 700 : 600;
-    const font = `${weight} 12px Georgia, serif`;
-    ctx.font = font;
-    const wrapped = wrap(entry.text, area.w - 32, ctx);
-    for (const line of wrapped) lines.push({ line, tone: entry.tone, font });
-  }
-  const shown = lines.slice(-21);
-  shown.forEach((entry, i) => {
-    const color = entry.tone === 'good' ? PALETTE.good : entry.tone === 'bad' ? PALETTE.danger : entry.tone === 'rival' ? PALETTE.rose : PALETTE.bone;
-    ctx.font = entry.font;
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.45 + 0.55 * ((i + 1) / shown.length);
-    ctx.fillText(entry.line, area.x + 16, area.y + 58 + i * 30);
-  });
-  ctx.restore();
-}
-
-/** Wraps `text` to `width` in the context's current font. */
-export function wrap(text, width, ctx) {
-  const words = String(text).split(/\s+/).filter(Boolean);
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const next = line === '' ? word : `${line} ${word}`;
-    if (ctx.measureText(next).width > width && line !== '') {
-      lines.push(line);
-      line = word;
-    } else {
-      line = next;
-    }
-  }
-  if (line !== '') lines.push(line);
-  return lines;
-}
-
-/** The floating numbers: damage, healing, the Court's landing power. */
+/** The floating numbers: damage, power, wards, rising and fading over the table. */
 export function drawFloats(ctx, state) {
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const entry of state.floats) {
-    const t = entry.age / entry.life;
-    const alpha = t < 0.15 ? t / 0.15 : 1 - Math.max(0, (t - 0.55) / 0.45);
-    const rise = 26 + t * 34;
-    const big = entry.big === true;
-    const size = big ? (t < 0.2 ? 54 + (0.2 - t) * 80 : 54) : (t < 0.2 ? 30 + (0.2 - t) * 60 : 28);
+  for (const float of state.floats) {
+    const t = float.age / float.life;
+    const rise = 26 * t;
+    const alpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+    ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.font = `800 ${size}px Georgia, serif`;
-    if (big) {
-      // A plate behind the clash's number, so it reads even at thumbnail size.
-      const w = ctx.measureText(entry.text).width + 34;
-      roundRect(ctx, entry.x - w / 2, entry.y - rise - size * 0.72, w, size * 1.24, size * 0.28);
-      ctx.fillStyle = 'rgba(6, 12, 13, 0.82)';
-      ctx.fill();
-      ctx.strokeStyle = entry.color;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.fillText(entry.text, entry.x + 2, entry.y - rise + 2);
-    ctx.fillStyle = entry.color;
-    ctx.fillText(entry.text, entry.x, entry.y - rise);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${float.size}px "DejaVu Sans", sans-serif`;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(10, 6, 4, 0.86)';
+    ctx.strokeText(float.text, float.x, float.y - rise);
+    ctx.fillStyle = float.colour;
+    ctx.fillText(float.text, float.x, float.y - rise);
+    ctx.restore();
   }
-  ctx.restore();
 }
 
-/** The turn prompt just under the clash strip: what the player should do next. */
-export function drawPrompt(ctx, state) {
-  const area = LAYOUT.prompt;
-  let text = '';
-  let color = PALETTE.gold;
-  if (state.phase === PHASE.PICK) {
-    const readout = selectionReadout(state);
-    text = state.selected.length === 0
-      ? 'Choose up to 3 cards — or press P to pass'
-      : `${state.selected.length} chosen · ${readout.power} power — Space to fly · Esc to clear`;
-  } else if (state.phase === PHASE.RIVAL_THINK) {
-    text = `${state.rivalName} is choosing…`;
-    color = PALETTE.rose;
-  } else if (state.phase === PHASE.RIVAL_FLY) {
-    text = `${state.rivalName} lands its flight…`;
-    color = PALETTE.rose;
-  } else if (state.phase === PHASE.CLASH) {
-    const result = state.lastClash;
-    text = result === null || result === undefined
-      ? 'The flights clash.'
-      : result.winner === 'player'
-        ? `The flights clash. You win the round by ${result.margin}.`
-        : result.winner === 'rival'
-          ? `The flights clash. ${state.rivalName} wins the round by ${Math.abs(result.margin)}.`
-          : 'The flights clash. The round is even.';
-    color = PALETTE.parchment;
-  } else if (state.phase === PHASE.SETTLE) {
-    text = 'The table is cleared.';
-    color = PALETTE.dim;
+/** The whole table for one frame: everything above, in order, with the clash's shake applied. */
+export function drawTable(ctx, state, time) {
+  ctx.save();
+  if (state.shake > 0) {
+    const power = state.shake * 12;
+    ctx.translate(Math.sin(time * 90) * power, Math.cos(time * 70) * power * 0.6);
   }
-  if (text === '') return;
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '700 15px Georgia, serif';
-  const w = ctx.measureText(text).width + 40;
-  roundRect(ctx, VIEW.width / 2 - w / 2, area.y, w, area.h, 13);
-  ctx.fillStyle = 'rgba(7, 17, 19, 0.92)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.3)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.fillText(text, VIEW.width / 2, area.y + area.h / 2 + 1);
-  ctx.restore();
-}
-
-/** The selected cards' sum, printed at the hand's right edge. */
-export function drawSelectionMath(ctx, state) {
-  const readout = selectionReadout(state);
-  if (state.selected.length === 0) return;
-  const area = LAYOUT.playerHand;
-  const x = area.x + area.w - 4;
-  const y = area.y + 96;
-  ctx.save();
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = '800 34px Georgia, serif';
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fillText(`${readout.power}`, x, y);
-  ctx.font = '700 11px Georgia, serif';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.fillText('POWER', x, y + 15);
+  drawBackdrop(ctx, time);
+  drawTopBar(ctx, state);
+  drawRivalHand(ctx, state);
+  drawFlight(ctx, state, 'rival');
+  drawIntent(ctx, state);
+  drawBanner(ctx, state);
+  drawFlight(ctx, state, 'player');
+  drawWheel(ctx, state);
+  drawLifePanel(ctx, state);
+  drawLog(ctx, state);
+  drawComboKey(ctx, state);
+  drawHand(ctx, state);
+  drawBottomBar(ctx, state);
+  drawFloats(ctx, state);
   ctx.restore();
 }

@@ -1,5 +1,5 @@
-// A small seeded generator (mulberry32) so a seed gives the same deal, the same rival, the same
-// every shuffle: ?seed=N reproduces a whole duel, frame for frame, in the shots and in play.
+// A small seeded generator (mulberry32), so ?seed=N replays a whole duel: the same deck order, the
+// same rival flights, the same damage numbers, frame for frame, in the shots and in play.
 
 /** Returns a function giving the next float in [0, 1) from a 32-bit integer seed. */
 export function createRandom(seed) {

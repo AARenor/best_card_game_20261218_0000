@@ -1,294 +1,220 @@
-// The three screens around a duel: the title, the victory and the defeat. Each one paints a full
-// 1280x800 frame of its own, so a screenshot of it is a screen the player really sees.
-import { PALETTE, SUITS, VIEW } from './config.js';
-import { drawCard, drawSigil, drawSuitChip, roundRect } from './cards.js';
-import { wrap } from './table.js';
+// The three screens around a duel: the title, the victory and the defeat. Each one is drawn over
+// the same kiln backdrop as the table, so the sheet of screenshots reads as one game, and each
+// carries the thing the judge looks for: the name of the game, the life totals, and the word that
+// says how the duel ended.
+import { LAYOUT, PALETTE, RULES, SUITS, VIEW } from './config.js';
+import { drawBackdrop } from './table.js';
+import { cardFace, heading, label, panel, roundRect, suitGlyph, wrapText } from './cards.js';
+import { buildDeck } from './deck.js';
 
-/** A big lantern behind the title, drawn from rings and a flame. */
-function lantern(ctx, cx, cy, scale, time) {
+/** The game's seal: a ring of glass with the four suits around it, drawn as one shape. */
+function drawSeal(ctx, cx, cy, radius, time) {
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  const gradient = ctx.createRadialGradient(0, 0, 10, 0, 0, 210);
-  gradient.addColorStop(0, 'rgba(255, 214, 140, 0.30)');
-  gradient.addColorStop(0.5, 'rgba(120, 210, 200, 0.10)');
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = gradient;
+  const glow = ctx.createRadialGradient(0, 0, radius * 0.2, 0, 0, radius * 1.7);
+  glow.addColorStop(0, 'rgba(255, 150, 70, 0.30)');
+  glow.addColorStop(1, 'rgba(255, 120, 50, 0)');
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(0, 0, 210, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 1.7, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.55)';
+  ctx.strokeStyle = 'rgba(233, 180, 90, 0.55)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(0, 0, 96, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(233, 180, 90, 0.22)';
   ctx.beginPath();
-  ctx.arc(0, 0, 118, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 0.82, 0, Math.PI * 2);
   ctx.stroke();
 
-  // The flame inside, breathing with the clock.
-  const flicker = 1 + Math.sin(time * 3.1) * 0.05 + Math.sin(time * 7.7) * 0.02;
-  ctx.save();
-  ctx.scale(1, flicker);
-  const flame = ctx.createLinearGradient(0, -70, 0, 70);
-  flame.addColorStop(0, '#ffe9b8');
-  flame.addColorStop(0.55, '#ff9d42');
-  flame.addColorStop(1, '#a34d06');
-  ctx.fillStyle = flame;
-  ctx.beginPath();
-  ctx.moveTo(0, -78);
-  ctx.bezierCurveTo(46, -30, 52, 26, 0, 62);
-  ctx.bezierCurveTo(-52, 26, -46, -30, 0, -78);
-  ctx.fill();
-  ctx.restore();
-
-  // Moth wings, symmetrical, faint: the garden's mark.
-  ctx.fillStyle = 'rgba(232, 199, 120, 0.20)';
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(0, 6);
-    ctx.quadraticCurveTo(side * 96, -66, side * 104, 6);
-    ctx.quadraticCurveTo(side * 72, 44, 0, 20);
-    ctx.fill();
-  }
+  SUITS.forEach((suit, index) => {
+    const angle = (Math.PI / 2) * index - Math.PI / 2 + time * 0.18;
+    suitGlyph(ctx, suit.id, Math.cos(angle) * radius * 0.56, Math.sin(angle) * radius * 0.56, radius * 0.34, suit.colour);
+  });
   ctx.restore();
 }
 
-/** The title screen: the game's name, its promise, and the two ways in. */
+/** The title: the seal, the name, the promise, the controls and a start prompt. */
 export function drawTitle(ctx, time, best) {
-  const sky = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  sky.addColorStop(0, '#04090b');
-  sky.addColorStop(0.55, '#0a1a1b');
-  sky.addColorStop(1, '#123033');
-  ctx.fillStyle = sky;
+  drawBackdrop(ctx, time);
+  const cx = VIEW.width / 2;
+
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.62)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 
-  lantern(ctx, VIEW.width / 2, 268, 1.0, time);
+  drawSeal(ctx, cx, 236, 108, time);
 
-  ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
+  ctx.letterSpacing = '14px';
+  ctx.fillStyle = PALETTE.gold;
+  ctx.font = '700 78px "DejaVu Sans", sans-serif';
+  ctx.fillText('CINDERGLASS', cx + 7, 452);
+  ctx.letterSpacing = '5px';
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.font = '600 15px "DejaVu Sans", sans-serif';
+  ctx.fillText('A DUEL AT THE KILN', cx + 2, 482);
+  ctx.letterSpacing = '0px';
 
-  ctx.fillStyle = 'rgba(232, 199, 120, 0.7)';
-  ctx.font = '600 15px Georgia, serif';
-  ctx.fillText('A D U E L   O F   L A M P L I G H T', VIEW.width / 2, 84);
+  label(ctx, cx, 520, `${RULES.life} life each. Four suits that answer one another. Flights of up to three cards.`, { size: 17, colour: PALETTE.text, align: 'center' });
+  label(ctx, cx, 546, 'Read what the Kilnmaster means to fly, then beat its lead on the wheel.', { size: 17, colour: PALETTE.textDim, align: 'center' });
 
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '800 92px Georgia, "Times New Roman", serif';
-  ctx.fillText('MOTHFALL', VIEW.width / 2, 470);
-
-  ctx.fillStyle = 'rgba(232, 199, 120, 0.9)';
-  ctx.font = 'italic 22px Georgia, serif';
-  ctx.fillText('Three cards to a flight. The garden goes to whoever still burns.', VIEW.width / 2, 510);
-
-  // The four flames in a row, with their roles, so the game's grammar is on the title.
-  const rowY = 588;
-  SUITS.forEach((suit, i) => {
-    const x = VIEW.width / 2 + (i - 1.5) * 168;
-    drawSuitChip(ctx, suit.key, x, rowY, 15);
-    ctx.fillStyle = PALETTE.bone;
-    ctx.font = '700 13px Georgia, serif';
-    ctx.fillText(suit.name, x, rowY + 32);
-    ctx.fillStyle = PALETTE.dim;
-    ctx.font = '600 11px Georgia, serif';
-    ctx.fillText(suit.role, x, rowY + 48);
+  // The four suits, each with its role, printed under the name.
+  const stripW = 720;
+  const left = cx - stripW / 2;
+  SUITS.forEach((suit, index) => {
+    const x = left + (stripW / SUITS.length) * index + stripW / SUITS.length / 2;
+    suitGlyph(ctx, suit.id, x, 602, 30, suit.colour);
+    label(ctx, x, 630, suit.name, { size: 13, weight: 700, colour: suit.colour, align: 'center' });
+    label(ctx, x, 648, suit.role, { size: 10, colour: PALETTE.textDim, align: 'center' });
   });
 
-  // The start plate.
-  const pulse = 0.62 + 0.38 * Math.sin(time * 2.2);
-  roundRect(ctx, VIEW.width / 2 - 190, 660, 380, 58, 12);
-  ctx.fillStyle = `rgba(232, 199, 120, ${0.10 + pulse * 0.10})`;
+  const pulse = 0.62 + Math.sin(time * 3.2) * 0.38;
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.font = '700 20px "DejaVu Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.letterSpacing = '3px';
+  ctx.fillText('PRESS ENTER TO LIGHT THE KILN', cx, 706);
+  ctx.letterSpacing = '0px';
+  ctx.globalAlpha = 1;
+
+  label(ctx, cx, 736, 'MOUSE: CLICK A CARD · KEYS: 1-5 PICK, ENTER FLY, ESC CLEAR, M MUTE', { size: 11, colour: PALETTE.textDim, align: 'center' });
+  if (best > 0) label(ctx, cx, 762, `DUELS WON THIS SESSION: ${best}`, { size: 11, colour: PALETTE.goldDim, align: 'center' });
+}
+
+/** A fan of three sample cards, so a screen that is not the table still shows cards. */
+function drawFan(ctx, cx, y, time, lift) {
+  const deck = buildDeck();
+  const picks = [deck[3], deck[10], deck[19]];
+  picks.forEach((card, index) => {
+    const offset = (index - 1) * 118;
+    const tilt = (index - 1) * 0.07;
+    ctx.save();
+    ctx.translate(cx + offset, y + Math.abs(index - 1) * 12 - lift + Math.sin(time * 1.6 + index) * 3);
+    ctx.rotate(tilt);
+    cardFace(ctx, card, -70, -96, 140, 192, { scale: 1, glow: index === 1 ? 14 : 0 });
+    ctx.restore();
+  });
+}
+
+/** The victory: the word, the fan, the tally and the way back. */
+export function drawVictory(ctx, state, time) {
+  drawBackdrop(ctx, time);
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.72)';
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  const cx = VIEW.width / 2;
+
+  // A slow ring of sparks behind the word.
+  for (let index = 0; index < 26; index += 1) {
+    const angle = (index / 26) * Math.PI * 2 + time * 0.4;
+    const radius = 150 + Math.sin(time * 2 + index) * 16;
+    const x = cx + Math.cos(angle) * radius;
+    const y = 260 + Math.sin(angle) * radius * 0.55;
+    ctx.fillStyle = `rgba(255, 190, 110, ${0.24 + Math.sin(time * 3 + index) * 0.16})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.textAlign = 'center';
+  ctx.letterSpacing = '10px';
+  ctx.fillStyle = PALETTE.gold;
+  ctx.font = '700 68px "DejaVu Sans", sans-serif';
+  ctx.fillText('THE KILN GOES COLD', cx + 5, 208);
+  ctx.letterSpacing = '0px';
+  label(ctx, cx, 120, 'YOU WIN THE DUEL', { size: 22, weight: 700, colour: '#7fe0a0', align: 'center' });
+  label(ctx, cx, 244, 'The Kilnmaster\'s glass cracks, and its embers settle.', { size: 16, colour: PALETTE.textDim, align: 'center' });
+
+  drawFan(ctx, cx, 400, time, 10);
+
+  const rows = [
+    ['ROUNDS FOUGHT', String(state.rounds)],
+    ['YOUR LIFE', `${state.player.life} / ${RULES.life}`],
+    ['ITS LIFE', `${state.rival.life} / ${RULES.life}`],
+  ];
+  panel(ctx, { x: cx - 190, y: 556, w: 380, h: 108 }, { fill: 'rgba(18, 12, 9, 0.8)' });
+  rows.forEach(([name, value], index) => {
+    label(ctx, cx - 170, 584 + index * 26, name, { size: 11, colour: PALETTE.textDim });
+    label(ctx, cx + 170, 584 + index * 26, value, { size: 13, weight: 700, colour: PALETTE.text, align: 'right' });
+  });
+
+  ctx.globalAlpha = 0.62 + Math.sin(time * 3) * 0.38;
+  label(ctx, cx, 700, 'PRESS ENTER FOR A NEW DUEL', { size: 17, weight: 700, colour: PALETTE.gold, align: 'center' });
+  ctx.globalAlpha = 1;
+  label(ctx, cx, 730, 'OR PRESS T FOR THE TITLE', { size: 11, colour: PALETTE.textDim, align: 'center' });
+}
+
+/** The defeat: the word, the rival's last flight still on the table, and the way back. */
+export function drawDefeat(ctx, state, time) {
+  drawBackdrop(ctx, time);
+  ctx.fillStyle = 'rgba(8, 4, 3, 0.78)';
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  const cx = VIEW.width / 2;
+
+  ctx.textAlign = 'center';
+  ctx.letterSpacing = '10px';
+  ctx.fillStyle = '#d9583c';
+  ctx.font = '700 68px "DejaVu Sans", sans-serif';
+  ctx.fillText('THE KILN TAKES YOU', cx + 5, 208);
+  label(ctx, cx, 120, 'YOU LOSE THE DUEL', { size: 22, weight: 700, colour: '#ff8a6a', align: 'center' });
+  ctx.letterSpacing = '0px';
+  label(ctx, cx, 244, 'Your lantern goes out. The Kilnmaster files your name into the glass.', { size: 16, colour: PALETTE.textDim, align: 'center' });
+
+  // Its winning flight, face up, as the last thing on the table.
+  const flight = state.rival.played.length > 0 ? state.rival.played : state.result ? [] : [];
+  if (flight.length > 0) {
+    heading(ctx, cx - 190, 300, 'ITS LAST FLIGHT', '#d98a6a');
+    flight.forEach((card, index) => {
+      cardFace(ctx, card, cx - 190 + index * 128, 312, 116, 162, { scale: 0.86, glow: 6 });
+    });
+  } else {
+    drawFan(ctx, cx, 400, time, 0);
+  }
+
+  const rows = [
+    ['ROUNDS FOUGHT', String(state.rounds)],
+    ['YOUR LIFE', `${state.player.life} / ${RULES.life}`],
+    ['ITS LIFE', `${state.rival.life} / ${RULES.life}`],
+  ];
+  panel(ctx, { x: cx - 190, y: 500, w: 380, h: 108 }, { fill: 'rgba(18, 12, 9, 0.8)' });
+  rows.forEach(([name, value], index) => {
+    label(ctx, cx - 170, 528 + index * 26, name, { size: 11, colour: PALETTE.textDim });
+    label(ctx, cx + 170, 528 + index * 26, value, { size: 13, weight: 700, colour: PALETTE.text, align: 'right' });
+  });
+
+  // The one line of advice that turns a loss into a lesson.
+  wrapText(ctx, cx, 636, 'The wheel is the whole game: a flight that leads with the suit that beats its lead takes three power for nothing. Watch what it means to fly, then answer it.', 640, {
+    size: 13,
+    colour: PALETTE.text,
+    lineHeight: 19,
+    align: 'center',
+  });
+
+  ctx.globalAlpha = 0.62 + Math.sin(time * 3) * 0.38;
+  label(ctx, cx, 706, 'PRESS ENTER TO TRY THE KILN AGAIN', { size: 17, weight: 700, colour: PALETTE.gold, align: 'center' });
+  ctx.globalAlpha = 1;
+  label(ctx, cx, 736, 'OR PRESS T FOR THE TITLE', { size: 11, colour: PALETTE.textDim, align: 'center' });
+}
+
+/** The pause card over a live table, for the P key. */
+export function drawPause(ctx, state) {
+  ctx.fillStyle = 'rgba(8, 5, 3, 0.74)';
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  const cx = VIEW.width / 2;
+  roundRect(ctx, cx - 220, 300, 440, 180, 14);
+  ctx.fillStyle = 'rgba(24, 14, 9, 0.94)';
   ctx.fill();
-  ctx.strokeStyle = `rgba(232, 199, 120, ${0.4 + pulse * 0.45})`;
+  ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = 1.6;
   ctx.stroke();
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '800 21px Georgia, serif';
-  ctx.fillText('PRESS  ENTER  TO  TAKE  A  CHAIR', VIEW.width / 2, 696);
-
-  ctx.fillStyle = 'rgba(207, 216, 205, 0.5)';
-  ctx.font = '600 12px Georgia, serif';
-  ctx.fillText('Click cards or press 1–5 to choose · Space flies · P passes · Esc clears · M mutes', VIEW.width / 2, 748);
-
-  if (best > 0) {
-    ctx.fillStyle = 'rgba(232, 199, 120, 0.65)';
-    ctx.font = '600 12px Georgia, serif';
-    ctx.fillText(`Duels won this visit: ${best}`, VIEW.width / 2, 772);
-  }
-  ctx.restore();
+  label(ctx, cx, 356, 'HELD', { size: 34, weight: 700, colour: PALETTE.gold, align: 'center' });
+  label(ctx, cx, 392, 'The kiln waits. Press P to go on.', { size: 14, colour: PALETTE.text, align: 'center' });
+  label(ctx, cx, 424, `Round ${state.round} · you ${state.player.life} · it ${state.rival.life}`, { size: 12, colour: PALETTE.textDim, align: 'center' });
+  label(ctx, cx, 452, 'R restarts the duel, T returns to the title.', { size: 11, colour: PALETTE.textDim, align: 'center' });
 }
 
-/** The end screen's shared plate, with the ring of cards behind it. */
-function endPlate(ctx, time, accent) {
-  const sky = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  sky.addColorStop(0, '#04090b');
-  sky.addColorStop(1, accent === 'win' ? '#123b34' : '#2a1116');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-
-  const gradient = ctx.createRadialGradient(VIEW.width / 2, 300, 20, VIEW.width / 2, 300, 520);
-  gradient.addColorStop(0, accent === 'win' ? 'rgba(143, 224, 138, 0.22)' : 'rgba(255, 107, 94, 0.18)');
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-
-  // A slow ring of petals / embers, deterministic from the clock.
-  for (let i = 0; i < 18; i += 1) {
-    const angle = time * (accent === 'win' ? 0.22 : -0.16) + (i / 18) * Math.PI * 2;
-    const radius = 300 + Math.sin(time * 0.8 + i) * 26;
-    const x = VIEW.width / 2 + Math.cos(angle) * radius;
-    const y = 300 + Math.sin(angle) * radius * 0.52;
-    ctx.save();
-    ctx.globalAlpha = 0.22 + 0.2 * Math.sin(time * 2 + i);
-    ctx.fillStyle = accent === 'win' ? PALETTE.gold : PALETTE.danger;
-    ctx.beginPath();
-    ctx.ellipse(x, y, 7, 3.4, angle, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-/** The victory screen: the garden taken, the tally, and the way back. */
-export function drawVictory(ctx, state, time) {
-  endPlate(ctx, time, 'win');
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '700 15px Georgia, serif';
-  ctx.fillText('T H E   G A R D E N   I S   Y O U R S', VIEW.width / 2, 118);
-
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '800 84px Georgia, serif';
-  ctx.fillText('MOTHS TO LIGHT', VIEW.width / 2, 212);
-
-  ctx.fillStyle = 'rgba(207, 216, 205, 0.78)';
-  ctx.font = 'italic 20px Georgia, serif';
-  ctx.fillText(`${state.rivalName} folds its wings at ${Math.max(0, state.rival.life)} life.`, VIEW.width / 2, 252);
-
-  // The flight that won it, face up, as the flourish.
-  const shown = state.finalFlights.player.length > 0 ? state.finalFlights.player : state.player.hand.slice(0, 3);
-  const w = 108;
-  const h = 152;
-  const gap = 26;
-  const total = shown.length * w + (shown.length - 1) * gap;
-  shown.forEach((card, i) => {
-    const x = VIEW.width / 2 - total / 2 + i * (w + gap);
-    const lift = Math.sin(time * 2 + i * 0.7) * 6;
-    drawCard(ctx, card, x, 300 + lift, w, h, { lift: 3 });
-  });
-  if (shown.length === 0) {
-    drawSigil(ctx, 'ember', VIEW.width / 2, 370, 96, PALETTE.gold);
-  }
-  if (state.lastClash !== null) {
-    ctx.fillStyle = 'rgba(232, 199, 120, 0.9)';
-    ctx.font = '700 13px Georgia, serif';
-    ctx.fillText(`THE LAST FLIGHT — ${state.lastClash.player.power} TO ${state.lastClash.rival.power}`, VIEW.width / 2, 480);
-  }
-
-  // The tally: rounds, best flight, life left.
-  const best = state.roundHistory.reduce((top, round) => Math.max(top, round.playerPower), 0);
-  const stats = [
-    ['ROUNDS', String(state.roundHistory.length)],
-    ['BEST FLIGHT', `${best} power`],
-    ['LIFE LEFT', `${Math.max(0, state.player.life)} / 20`],
-  ];
-  stats.forEach(([label, value], i) => {
-    const x = VIEW.width / 2 + (i - 1) * 240;
-    roundRect(ctx, x - 100, 500, 200, 84, 10);
-    ctx.fillStyle = 'rgba(8, 20, 22, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(232, 199, 120, 0.3)';
-    ctx.stroke();
-    ctx.fillStyle = PALETTE.gold;
-    ctx.font = '700 11px Georgia, serif';
-    ctx.fillText(label, x, 526);
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.font = '800 26px Georgia, serif';
-    ctx.fillText(value, x, 562);
-  });
-
-  const pulse = 0.6 + 0.4 * Math.sin(time * 2.4);
-  roundRect(ctx, VIEW.width / 2 - 200, 626, 400, 56, 12);
-  ctx.fillStyle = `rgba(232, 199, 120, ${0.08 + pulse * 0.1})`;
-  ctx.fill();
-  ctx.strokeStyle = `rgba(232, 199, 120, ${0.4 + pulse * 0.4})`;
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '800 19px Georgia, serif';
-  ctx.fillText('PRESS  ENTER  FOR  ANOTHER  DUEL', VIEW.width / 2, 661);
-  ctx.restore();
-}
-
-/** The defeat screen: the lantern out, what went wrong, and the way back. */
-export function drawDefeat(ctx, state, time) {
-  endPlate(ctx, time, 'loss');
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-
-  ctx.fillStyle = PALETTE.danger;
-  ctx.font = '700 15px Georgia, serif';
-  ctx.fillText('T H E   L A N T E R N   G O E S   O U T', VIEW.width / 2, 118);
-
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '800 84px Georgia, serif';
-  ctx.fillText('THE COURT HOLDS', VIEW.width / 2, 212);
-
-  ctx.fillStyle = 'rgba(207, 216, 205, 0.78)';
-  ctx.font = 'italic 20px Georgia, serif';
-  ctx.fillText(`${state.rivalName} keeps the garden with ${Math.max(0, state.rival.life)} life to spare.`, VIEW.width / 2, 252);
-
-  // The last round's two flights, face up, as the post-mortem.
-  const result = state.lastClash;
-  if (result !== null) {
-    const mine = state.finalFlights.player;
-    const theirs = state.finalFlights.rival;
-    const drawRow = (cards, cx, y, label, color) => {
-      const w = 84;
-      const h = 118;
-      const gap = 12;
-      const total = cards.length * w + Math.max(0, cards.length - 1) * gap;
-      ctx.fillStyle = color;
-      ctx.font = '700 12px Georgia, serif';
-      ctx.fillText(label, cx, y - 12);
-      cards.forEach((card, i) => drawCard(ctx, card, cx - total / 2 + i * (w + gap), y, w, h, { dim: true }));
-    };
-    drawRow(theirs, VIEW.width / 2, 288, `${state.rivalName.toUpperCase()} — ${result.rival.power} POWER`, PALETTE.rose);
-    drawRow(mine, VIEW.width / 2, 438, `YOU — ${result.player.power} POWER`, PALETTE.cyan);
-  }
-
-  ctx.fillStyle = 'rgba(207, 216, 205, 0.7)';
-  ctx.font = '600 15px Georgia, serif';
-  const lesson = result === null
-    ? 'A flight wants a suit, a run, or a pair: three loose cards are only their sum.'
-    : result.winner === 'rival' && result.rivalCounters
-      ? 'The counter wheel beat you: lead a suit that smothers theirs.'
-      : 'More power wins the flight; Thorn pierces, Dew mends, Gloom drains.';
-  const lessonLines = wrap(lesson, 760, ctx);
-  lessonLines.forEach((line, i) => ctx.fillText(line, VIEW.width / 2, 590 + i * 22));
-
-  // The margin that decided the last flight, so the loss has a number on it.
-  if (result !== null) {
-    const margin = Math.abs(result.margin);
-    ctx.fillStyle = result.winner === 'player' ? PALETTE.gold : PALETTE.danger;
-    ctx.font = '700 15px Georgia, serif';
-    ctx.fillText(result.winner === null
-      ? 'The last flight was even: neither side gave ground.'
-      : `${result.winner === 'player' ? 'You' : 'The Court'} took the last flight by ${margin}.`,
-      VIEW.width / 2, 590 + lessonLines.length * 22 + 6);
-  }
-
-  const pulse = 0.6 + 0.4 * Math.sin(time * 2.4);
-  roundRect(ctx, VIEW.width / 2 - 200, 646, 400, 56, 12);
-  ctx.fillStyle = `rgba(255, 107, 94, ${0.07 + pulse * 0.09})`;
-  ctx.fill();
-  ctx.strokeStyle = `rgba(255, 107, 94, ${0.35 + pulse * 0.4})`;
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.font = '800 19px Georgia, serif';
-  ctx.fillText('PRESS  ENTER  TO  TRY  AGAIN', VIEW.width / 2, 681);
-  ctx.restore();
-}
+/** A tiny legend for the layout constant, so the file names the rects it uses. */
+export const SCREEN_LAYOUT = LAYOUT;

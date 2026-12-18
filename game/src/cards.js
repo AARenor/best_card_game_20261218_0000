@@ -1,9 +1,10 @@
-// The card itself: a rounded parchment tile with a big value, a suit sigil drawn as a vector shape
-// (never a font glyph, so it is identical everywhere), the suit's role printed at the foot, and a
-// wax seal on the back. Everything here takes a context and a rect; nothing reads the duel.
-import { PALETTE, SUIT_BY_KEY } from './config.js';
+// The drawing primitives the table and the screens share: rounded panels, the four suit glyphs as
+// vector shapes (so a suit is told apart by shape as well as colour, never by text alone), a card
+// face with its big value and its printed name, a card back, and the small text helpers.
+import { CARDS, PALETTE, SUITS } from './config.js';
+import { SUIT_BY_ID } from './deck.js';
 
-/** A rounded rectangle path, the one shape every panel and card is built from. */
+/** A rounded rectangle path, filled and stroked by the caller. */
 export function roundRect(ctx, x, y, w, h, radius) {
   const r = Math.min(radius, w / 2, h / 2);
   ctx.beginPath();
@@ -15,200 +16,252 @@ export function roundRect(ctx, x, y, w, h, radius) {
   ctx.closePath();
 }
 
-/** The four suit sigils, drawn inside a box of `size` centred on (cx, cy). */
-export function drawSigil(ctx, suitKey, cx, cy, size, color) {
+/** A dark panel with a gold edge: the table's one container shape. */
+export function panel(ctx, rect, { fill = PALETTE.panel, edge = PALETTE.panelEdge, radius = 10, line = 1 } = {}) {
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (edge) {
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = line;
+    ctx.stroke();
+  }
+}
+
+/** A small caps heading inside a panel, with a rule under it. */
+export function heading(ctx, x, y, text, colour = PALETTE.gold, size = 13) {
+  ctx.font = `600 ${size}px "DejaVu Sans", sans-serif`;
+  ctx.fillStyle = colour;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.letterSpacing = '2px';
+  ctx.fillText(text, x, y);
+  ctx.letterSpacing = '0px';
+}
+
+/** Body text, one line, aligned as asked. */
+export function label(ctx, x, y, text, { size = 14, colour = PALETTE.text, align = 'left', weight = 400 } = {}) {
+  ctx.font = `${weight} ${size}px "DejaVu Sans", sans-serif`;
+  ctx.fillStyle = colour;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x, y);
+}
+
+/** A line of text wrapped to `width`, returning the y it ended at. */
+export function wrapText(ctx, x, y, text, width, { size = 13, colour = PALETTE.text, weight = 400, lineHeight = 18, align = 'left' } = {}) {
+  ctx.font = `${weight} ${size}px "DejaVu Sans", sans-serif`;
+  ctx.fillStyle = colour;
+  ctx.textAlign = align;
+  const words = text.split(' ');
+  let line = '';
+  let cursor = y;
+  for (const word of words) {
+    const next = line === '' ? word : `${line} ${word}`;
+    if (ctx.measureText(next).width > width && line !== '') {
+      ctx.fillText(line, x, cursor);
+      cursor += lineHeight;
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line !== '') ctx.fillText(line, x, cursor);
+  return cursor + lineHeight;
+}
+
+/** One suit's glyph, drawn centred on (cx, cy) at `size` across: flame, hex, diamond or ring. */
+export function suitGlyph(ctx, suitId, cx, cy, size, colour) {
   const half = size / 2;
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(1.5, size * 0.12);
-  ctx.lineJoin = 'round';
-  if (suitKey === 'ember') {
-    // A flame: a triangle with a notched base, so it reads as fire at any size.
-    ctx.beginPath();
+  ctx.fillStyle = colour;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = Math.max(2, size * 0.11);
+  ctx.beginPath();
+  if (suitId === 'ember') {
+    // A flame: a teardrop with a notched waist.
     ctx.moveTo(0, -half);
-    ctx.lineTo(half * 0.9, half * 0.7);
-    ctx.lineTo(0, half * 0.34);
-    ctx.lineTo(-half * 0.9, half * 0.7);
+    ctx.bezierCurveTo(half * 0.75, -half * 0.2, half * 0.62, half, 0, half);
+    ctx.bezierCurveTo(-half * 0.62, half, -half * 0.75, -half * 0.2, 0, -half);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(0, -half * 0.1);
+    ctx.bezierCurveTo(half * 0.34, half * 0.3, half * 0.24, half * 0.86, 0, half * 0.9);
+    ctx.bezierCurveTo(-half * 0.24, half * 0.86, -half * 0.34, half * 0.3, 0, -half * 0.1);
+    ctx.fill();
+  } else if (suitId === 'soot') {
+    // A hexagon, flat top.
+    for (let index = 0; index < 6; index += 1) {
+      const angle = (Math.PI / 3) * index - Math.PI / 2;
+      const px = Math.cos(angle) * half;
+      const py = Math.sin(angle) * half;
+      if (index === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
     ctx.closePath();
     ctx.fill();
-  } else if (suitKey === 'thorn') {
-    // A thorn: a diamond, the shape of a cut.
+    ctx.fillStyle = 'rgba(12, 8, 18, 0.6)';
     ctx.beginPath();
+    ctx.arc(0, 0, half * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (suitId === 'salt') {
+    // A diamond with a bar across it.
     ctx.moveTo(0, -half);
-    ctx.lineTo(half * 0.62, 0);
+    ctx.lineTo(half * 0.72, 0);
     ctx.lineTo(0, half);
-    ctx.lineTo(-half * 0.62, 0);
+    ctx.lineTo(-half * 0.72, 0);
     ctx.closePath();
     ctx.fill();
-  } else if (suitKey === 'dew') {
-    // A drop: a circle with a point at the top.
+    ctx.strokeStyle = 'rgba(8, 30, 40, 0.6)';
     ctx.beginPath();
-    ctx.arc(0, half * 0.28, half * 0.68, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(0, -half);
-    ctx.lineTo(half * 0.46, half * 0.16);
-    ctx.lineTo(-half * 0.46, half * 0.16);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(-half * 0.42, 0);
+    ctx.lineTo(half * 0.42, 0);
+    ctx.stroke();
   } else {
-    // Gloom: a hollow square, the lantern gone out.
-    ctx.beginPath();
-    ctx.rect(-half * 0.8, -half * 0.8, half * 1.6, half * 1.6);
+    // A bone ring: an open circle with a notch, so it is not the hex's shape.
+    ctx.arc(0, 0, half * 0.82, Math.PI * 0.18, Math.PI * 1.82);
     ctx.stroke();
     ctx.beginPath();
-    ctx.rect(-half * 0.26, -half * 0.26, half * 0.52, half * 0.52);
+    ctx.arc(0, -half * 0.82, size * 0.1, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 }
 
-/** The wax seal on a card's back: a ring with the garden's moth mark. */
-export function drawSeal(ctx, cx, cy, radius) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#1d3a3b';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.goldDeep;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx - radius * 0.55, cy + radius * 0.1);
-  ctx.quadraticCurveTo(cx, cy - radius * 0.8, cx + radius * 0.55, cy + radius * 0.1);
-  ctx.quadraticCurveTo(cx, cy + radius * 0.55, cx - radius * 0.55, cy + radius * 0.1);
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fill();
-  ctx.restore();
+/** The suit's glyph at a small size, used inline in lists. */
+export function suitDot(ctx, suitId, x, y, size = 14) {
+  suitGlyph(ctx, suitId, x + size / 2, y, size, SUIT_BY_ID[suitId].colour);
 }
 
 /**
- * A face-up card at (x, y) of size (w, h): parchment, a colour band across the top, the value big
- * in the top-left, the sigil centred, the suit's name and role at the foot. `opts` may carry `lift`
- * (a raised shadow), `dim` (a card not in play), `selected`, and `alpha`.
+ * A card face, built to be read at thumbnail size: a coloured head band carrying the value huge in
+ * white, the suit glyph in the body, and the printed name and the suit's role at the foot. `scale`
+ * is 1 for a hand card and about 0.86 for a flight card on the table. `picked` lifts the frame to
+ * gold, `glow` lights the card from behind.
  */
-export function drawCard(ctx, card, x, y, w, h, opts = {}) {
-  const suit = SUIT_BY_KEY[card.suit];
-  const radius = Math.max(6, w * 0.08);
-  const lift = opts.lift ?? 0;
+export function cardFace(ctx, card, x, y, w, h, { scale = 1, picked = false, dim = false, glow = 0 } = {}) {
+  const suit = card.wild ? null : SUIT_BY_ID[card.suit];
+  // `band` is the bright colour of the card's head, `ink` the dark colour that reads on both the
+  // band and the paper: every value and every printed word is drawn in ink, never in the pale
+  // colour, so a card is legible at thumbnail size whatever its suit.
+  // The head band is the suit's deep colour and the value on it is near-white, which is the one
+  // pairing that stays legible on all four suits at thumbnail size; the pale colour is the glyph.
+  const band = card.wild ? '#8a6320' : suit.deep;
+  const ink = card.wild ? '#8a6320' : suit.deep;
+  const onBand = '#fff6e6';
+  const colour = card.wild ? '#d8a63c' : suit.colour;
+  const deep = card.wild ? '#5a3f12' : suit.ink;
+  const radius = Math.max(7, 11 * scale);
+  const headH = h * 0.28;
   ctx.save();
-  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
-
-  // Shadow: deeper as the card lifts off the table.
-  ctx.save();
-  ctx.shadowColor = `rgba(0, 0, 0, ${0.45 + lift * 0.04})`;
-  ctx.shadowBlur = 10 + lift * 3;
-  ctx.shadowOffsetY = 4 + lift;
+  if (glow > 0) {
+    ctx.shadowColor = colour;
+    ctx.shadowBlur = glow;
+  }
   roundRect(ctx, x, y, w, h, radius);
-  ctx.fillStyle = PALETTE.parchment;
+  const stock = ctx.createLinearGradient(x, y, x, y + h);
+  stock.addColorStop(0, dim ? '#b9ab93' : PALETTE.paper);
+  stock.addColorStop(1, dim ? '#93866f' : PALETTE.paperShade);
+  ctx.fillStyle = stock;
   ctx.fill();
-  ctx.restore();
-
-  // The parchment's own edge, then everything that belongs on the face, clipped to the tile.
-  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, radius);
-  ctx.strokeStyle = opts.selected ? PALETTE.gold : 'rgba(60, 50, 30, 0.55)';
-  ctx.lineWidth = opts.selected ? 3 : 1.2;
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = picked ? PALETTE.gold : deep;
+  ctx.lineWidth = picked ? 3.5 : 1.5;
   ctx.stroke();
 
+  // The head band in the suit's colour, with the value on it in white.
   ctx.save();
   roundRect(ctx, x, y, w, h, radius);
   ctx.clip();
-
-  const band = Math.max(13, h * 0.125);
-  ctx.fillStyle = suit.color;
-  ctx.fillRect(x, y, w, band);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
-  ctx.fillRect(x, y + band - 2.5, w, 2.5);
-  // The suit's name in the band, centred: colour and word together.
-  ctx.fillStyle = suit.ink;
-  ctx.font = `800 ${Math.max(8, Math.round(h * 0.08))}px Georgia, serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(suit.name.toUpperCase(), x + w / 2, y + band / 2 + 0.5);
-
-  // The value, huge and near-black: at thumbnail size this is the number the eye must catch.
-  const valueSize = Math.round(h * 0.33);
-  ctx.fillStyle = PALETTE.ink;
-  ctx.font = `800 ${valueSize}px Georgia, "Times New Roman", serif`;
+  ctx.fillStyle = band;
+  ctx.fillRect(x, y, w, headH);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.fillRect(x, y + headH - 2, w, 2);
+  // The suit's glyph, small, in the band's right corner.
+  suitGlyph(ctx, card.wild ? 'salt' : card.suit, x + w - headH * 0.54, y + headH / 2, headH * 0.6, suit ? suit.pale : '#ffe9b8');
+  // The value, as big as the band holds.
+  ctx.fillStyle = onBand;
+  ctx.font = `700 ${Math.round(headH * 0.98)}px "DejaVu Sans", sans-serif`;
   ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(card.value), x + headH * 0.2, y + headH * 0.56);
+  ctx.restore();
+
+  // The suit's glyph in the body, large, on the paper.
+  suitGlyph(ctx, card.wild ? 'salt' : card.suit, x + w / 2, y + headH + (h - headH) * 0.42, Math.min(w * 0.5, (h - headH) * 0.56), colour);
+
+  // The printed rank name, and the suit's role under it.
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(String(card.value), x + w * 0.08, y + band + valueSize * 0.84);
+  ctx.fillStyle = deep;
+  ctx.font = `700 ${Math.round(13.5 * scale)}px "DejaVu Sans", sans-serif`;
+  ctx.fillText(card.name.toUpperCase(), x + w / 2, y + h - 22 * scale);
+  ctx.fillStyle = 'rgba(30, 20, 12, 0.7)';
+  ctx.font = `600 ${Math.round(8.6 * scale)}px "DejaVu Sans", sans-serif`;
+  ctx.fillText(card.wild ? 'ANY SUIT, WORTH 4' : suit.role, x + w / 2, y + h - 8 * scale);
+  ctx.restore();
+}
 
-  // The sigil, large, to the right of the value: shape first, colour second.
-  const sigilSize = Math.min(w * 0.42, h * 0.3);
-  drawSigil(ctx, card.suit, x + w * 0.72, y + band + sigilSize * 0.66, sigilSize, suit.deep);
+/** The back of a card: the kiln's seal on dark glass, for the Kilnmaster's unplayed hand. */
+export function cardBack(ctx, x, y, w, h) {
+  roundRect(ctx, x, y, w, h, 6);
+  const stock = ctx.createLinearGradient(x, y, x, y + h);
+  stock.addColorStop(0, '#3a1f12');
+  stock.addColorStop(1, '#20100a');
+  ctx.fillStyle = stock;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(233, 180, 90, 0.5)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.strokeStyle = 'rgba(233, 180, 90, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(w, h) * 0.24, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  for (let index = 0; index < 4; index += 1) {
+    const angle = (Math.PI / 2) * index + Math.PI / 4;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(angle) * Math.min(w, h) * 0.36, Math.sin(angle) * Math.min(w, h) * 0.36);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
 
-  // The role at the foot, in a tinted strip so it never fights the art.
-  const foot = Math.max(15, h * 0.145);
-  ctx.fillStyle = 'rgba(27, 26, 22, 0.12)';
-  ctx.fillRect(x, y + h - foot, w, foot);
-  ctx.fillStyle = PALETTE.ink;
-  ctx.font = `700 ${Math.max(8, Math.round(h * 0.085))}px Georgia, serif`;
+/** The empty flight socket: a dashed slot on the table, numbered, so the layout reads at a glance. */
+export function emptySlot(ctx, x, y, w, h, index, tone = 'rgba(233, 180, 90, 0.16)') {
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = tone;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(233, 180, 90, 0.28)';
+  ctx.font = '600 13px "DejaVu Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(suit.role, x + w / 2, y + h - foot / 2 + 0.5);
-  ctx.restore();
+  ctx.fillText(String(index + 1), x + w / 2, y + h / 2);
+}
 
-  if (opts.dim) {
-    ctx.save();
-    roundRect(ctx, x, y, w, h, radius);
-    ctx.fillStyle = 'rgba(7, 13, 15, 0.5)';
+/** A horizontal bar, for life and for power, filled to `share` (0..1). */
+export function bar(ctx, x, y, w, h, share, colour, track = 'rgba(255, 255, 255, 0.10)') {
+  roundRect(ctx, x, y, w, h, h / 2);
+  ctx.fillStyle = track;
+  ctx.fill();
+  const filled = Math.max(0, Math.min(1, share));
+  if (filled > 0) {
+    roundRect(ctx, x, y, Math.max(h, w * filled), h, h / 2);
+    ctx.fillStyle = colour;
     ctx.fill();
-    ctx.restore();
   }
-  ctx.restore();
 }
 
-/** The back of a card: the Court's own, sealed and unreadable. */
-export function drawCardBack(ctx, x, y, w, h, opts = {}) {
-  const radius = Math.max(6, w * 0.08);
-  ctx.save();
-  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 4;
-  roundRect(ctx, x, y, w, h, radius);
-  ctx.fillStyle = '#12292b';
-  ctx.fill();
-  ctx.restore();
+/** Card width for the hand, so the table and the input hit-testing agree. */
+export const HAND_CARD = CARDS.hand;
 
-  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, radius);
-  ctx.strokeStyle = PALETTE.goldDeep;
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-
-  ctx.save();
-  roundRect(ctx, x, y, w, h, radius);
-  ctx.clip();
-  ctx.strokeStyle = 'rgba(232, 199, 120, 0.16)';
-  ctx.lineWidth = 1;
-  const step = Math.max(10, w * 0.18);
-  for (let i = -h; i < w + h; i += step) {
-    ctx.beginPath();
-    ctx.moveTo(x + i, y);
-    ctx.lineTo(x + i + h, y + h);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  drawSeal(ctx, x + w / 2, y + h / 2, Math.min(w, h) * 0.24);
-  ctx.restore();
-}
-
-/** A small coloured dot with a suit sigil inside it, for legends and tallies. */
-export function drawSuitChip(ctx, suitKey, cx, cy, radius) {
-  const suit = SUIT_BY_KEY[suitKey];
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = suit.color;
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = suit.deep;
-  ctx.stroke();
-  drawSigil(ctx, suitKey, cx, cy, radius * 1.05, suit.ink);
-  ctx.restore();
-}
+/** The four suits, re-exported for a screen that lists them. */
+export const SUIT_LIST = SUITS;

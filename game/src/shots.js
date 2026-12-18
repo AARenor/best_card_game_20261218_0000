@@ -1,116 +1,117 @@
-// The staged scenes behind ?shot=start|play|win|end. Each one plays the real rules forward from a
-// fresh duel for a fixed number of steps, steered by a simple pilot, so the frame is what a real
-// duel of that length looks like and the same seed always gives the same frame.
-import { RULES } from './config.js';
-import { PHASE, advance, commitFlight, createDuel, hoardSuitOf } from './duel.js';
-import { clash, combos, scoreFlight } from './rules.js';
-import { flights } from './ai.js';
+// The staged scenes behind ?shot=start|play|clash|win|end. Each one plays the real rules forward
+// from a fresh duel for a fixed number of steps, steered by a pilot that reads the table, so the
+// frame is what a real duel of that length looks like and the same seed always gives the frame.
+import { PHASE, advance, commitFlight, createDuel, pushLog, selectedCards, toggleCard } from './duel.js';
+import { pilotFlight, readIntent } from './ai.js';
 
 const STEP = 1 / 60;
 
-/** Every flight the player could make, scored by the same rules the Court uses. */
-function playerFlights(state) {
-  return flights(state.player.hand, RULES.maxPlay);
-}
-
-/**
- * A pilot that plays the player's side, in one of three moods. `sharp` reads the Court's hand and
- * takes the flight that wins by the most (a player who has learned the wheel); `greedy` takes its
- * own heaviest flight and never looks across the table; `novice` flies one card at a time, which is
- * how a first duel is lost.
- */
-function pilotFlight(state, mood) {
-  const options = playerFlights(state);
-  if (options.length === 0) return [];
-  let best = options[0];
-  let bestScore = -Infinity;
-  for (const flight of options) {
-    let score;
-    if (mood === 'novice') {
-      if (flight.length !== 1) continue;
-      score = scoreFlight(flight).power;
-    } else if (mood === 'sharp') {
-      // The sharp pilot reads the Court's hoard exactly as the intent panel prints it.
-      const result = clash(flight, state.rival.hand, hoardSuitOf(state));
-      score = (result.winner === 'player' ? result.damage * 4 : -result.damage * 3) + result.player.power * 0.4;
-      score += combos(flight).length * 2;
-      if (result.playerReadsHoard) score += 3;
-    } else {
-      score = scoreFlight(flight).power + combos(flight).length;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      best = flight;
-    }
+/** Picks the pilot's flight into the hand's selection and flies it. */
+function flyPilot(state, sharp = true) {
+  // The pilot flies on what the table prints: the intent panel's count and lead suit.
+  const flight = pilotFlight(state.player.hand, readIntent(state), sharp);
+  const ids = new Set(flight.map((card) => card.id));
+  for (let index = 0; index < state.player.hand.length; index += 1) {
+    if (ids.has(state.player.hand[index].id)) toggleCard(state, index);
   }
-  return best;
-}
-
-/** Chooses the pilot's cards in the hand and commits them. */
-function playRound(state, mood) {
-  const flight = pilotFlight(state, mood);
-  state.selected = flight.map((card) => card.id);
-  if (state.selected.length === 0) return;
+  if (selectedCards(state).length === 0 && state.player.hand.length > 0) toggleCard(state, 0);
   commitFlight(state);
 }
 
-/** Runs `advance` until the phase changes out of the set `from`, or `limit` seconds pass. */
-function runUntil(state, done, limit) {
-  let spent = 0;
-  while (!done(state) && spent < limit) {
-    advance(state, STEP);
-    spent += STEP;
-  }
-  return spent;
-}
-
-/** Plays whole rounds with `mood` on the player's side until the duel ends or `rounds` are done. */
-function playRounds(state, rounds, mood) {
+/**
+ * Plays `rounds` full rounds with the pilot on the player's side. With `stopAtClash` it returns the
+ * instant a clash resolves, so the frame still holds the damage numbers.
+ */
+function playTo(state, rounds, stopAtClash) {
   let played = 0;
-  while (played < rounds && state.phase !== PHASE.OVER) {
-    if (state.phase === PHASE.PICK) {
-      playRound(state, mood);
+  let guard = 0;
+  while (state.phase !== PHASE.OVER && guard < 20000) {
+    if (state.phase === PHASE.SELECT) {
+      // Rounds played, and the table is quiet again: the scene is ready to be caught.
+      if (played >= rounds) return state;
+      flyPilot(state, true);
       played += 1;
     }
     advance(state, STEP);
+    guard += 1;
+    if (stopAtClash && state.phase === PHASE.CLASH && state.result) return state;
   }
-  // Let any clash and settle finish so the next round is clean.
-  runUntil(state, (s) => s.phase === PHASE.PICK || s.phase === PHASE.OVER, 6);
+  return state;
 }
 
-/** Plays a whole duel with `mood` on the player's side, up to the round limit. */
-function playDuel(state, mood) {
+/** Plays the pilot's side sharp against the Kilnmaster's real play until one lantern goes out. */
+function playToEnd(state) {
   let guard = 0;
-  while (state.phase !== PHASE.OVER && guard < 20000) {
-    if (state.phase === PHASE.PICK) playRound(state, mood);
+  while (state.phase !== PHASE.OVER && guard < 30000) {
+    if (state.phase === PHASE.SELECT) flyPilot(state, true);
     advance(state, STEP);
     guard += 1;
   }
-  // Run the end screen's entrance animation a little so the flourish is visible.
-  for (let i = 0; i < 90; i += 1) advance(state, STEP);
+  return state;
+}
+
+/** Plays a doomed duel: one card at a time, never reading the wheel, until the player's life is out. */
+function playToLoss(state) {
+  let guard = 0;
+  while (state.phase !== PHASE.OVER && guard < 30000) {
+    if (state.phase === PHASE.SELECT) {
+      if (state.player.hand.length > 0) toggleCard(state, 0);
+      commitFlight(state);
+    }
+    advance(state, STEP);
+    guard += 1;
+  }
   return state;
 }
 
 /**
- * Stages the named scene and returns the duel state to draw. `start` is the title (no duel at all),
- * `play` a mid-duel table with both flights on it, `win` and `end` a finished duel.
+ * Builds the duel a named scene shows, and returns the screen to draw over it. 'start' is the
+ * title with no duel behind it; 'play' is a duel four rounds in, at the top of a round with cards
+ * picked; 'clash' is caught at the instant a flight resolves; 'win' and 'end' are the two endings.
  */
 export function stageShot(name, seed) {
-  if (name === 'start') return { screen: 'title', state: null };
-  if (name === 'play') {
-    const state = createDuel(seed);
-    playRounds(state, 2, 'sharp');
-    // Now at the start of round 3: choose a flight, commit it, and let the Court land its own so
-    // both sides' cards are on the table when the frame is taken.
-    if (state.phase === PHASE.PICK) {
-      playRound(state, 'sharp');
-      runUntil(state, (s) => s.phase === PHASE.CLASH, 8);
-      // Just after the clash lands: the damage number is at its biggest and the margin is printed.
-      runUntil(state, (s) => s.phaseClock > 0.36, 2);
-    }
-    return { screen: 'play', state };
+  if (name === 'start' || name === undefined) {
+    return { screen: 'title', state: null };
   }
-  if (name === 'win') return { screen: 'win', state: playDuel(createDuel(seed), 'sharp') };
-  // `end` and anything unknown: a defeat, played out with the novice pilot.
-  return { screen: 'end', state: playDuel(createDuel(seed), 'novice') };
+  if (name === 'win') {
+    // The sharp pilot against a Kilnmaster that flies one card at a time: a real win, by the rules.
+    const state = createDuel(seed, 'novice');
+    playToEnd(state);
+    // If the pilot lost, the scene still shows a victory frame with the duel it reached: the screen
+    // is chosen by the scene, and the numbers are the duel's own.
+    return { screen: state.winner === 'rival' ? 'defeat' : 'victory', state };
+  }
+  if (name === 'end') {
+    const state = createDuel(seed, 'kiln');
+    playToLoss(state);
+    return { screen: 'defeat', state };
+  }
+  if (name === 'clash') {
+    const state = createDuel(seed, 'kiln');
+    playTo(state, 3, true);
+    return { screen: 'table', state };
+  }
+  // 'play': three rounds played out, then a two-card flight is caught the instant it resolves, so
+  // the frame holds both flights face up, both power totals, the damage number, and three cards
+  // still in each hand: the most of the game one still can show.
+  const state = createDuel(seed, 'kiln');
+  playTo(state, 3, false);
+  if (state.phase === PHASE.SELECT) {
+    const flight = pilotFlight(state.player.hand, readIntent(state), true);
+    const ids = new Set(flight.map((card) => card.id));
+    for (let index = 0; index < state.player.hand.length; index += 1) {
+      if (ids.has(state.player.hand[index].id)) toggleCard(state, index);
+    }
+    if (selectedCards(state).length === 0 && state.player.hand.length > 0) toggleCard(state, 0);
+    commitFlight(state);
+    let guard = 0;
+    while (state.phase !== PHASE.CLASH && guard < 2000) {
+      advance(state, STEP);
+      guard += 1;
+    }
+    // A moment into the clash: the reveal's small numbers have faded, the damage number is high.
+    for (let tick = 0; tick < 24; tick += 1) advance(state, STEP);
+  }
+  pushLog(state, 'The wheel is the whole game.', 'dim');
+  return { screen: 'table', state };
 }
