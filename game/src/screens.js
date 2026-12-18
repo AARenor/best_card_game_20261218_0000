@@ -168,8 +168,8 @@ export function drawVictory(ctx, state, time) {
   ctx.font = 'italic 20px Georgia, serif';
   ctx.fillText(`${state.rivalName} folds its wings at ${Math.max(0, state.rival.life)} life.`, VIEW.width / 2, 252);
 
-  // A fan of the cards that won it, face up, as the flourish.
-  const shown = state.player.hand.slice(0, 5);
+  // The flight that won it, face up, as the flourish.
+  const shown = state.finalFlights.player.length > 0 ? state.finalFlights.player : state.player.hand.slice(0, 3);
   const w = 108;
   const h = 152;
   const gap = 26;
@@ -181,6 +181,11 @@ export function drawVictory(ctx, state, time) {
   });
   if (shown.length === 0) {
     drawSigil(ctx, 'ember', VIEW.width / 2, 370, 96, PALETTE.gold);
+  }
+  if (state.lastClash !== null) {
+    ctx.fillStyle = 'rgba(232, 199, 120, 0.9)';
+    ctx.font = '700 13px Georgia, serif';
+    ctx.fillText(`THE LAST FLIGHT — ${state.lastClash.player.power} TO ${state.lastClash.rival.power}`, VIEW.width / 2, 480);
   }
 
   // The tally: rounds, best flight, life left.

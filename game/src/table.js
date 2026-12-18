@@ -307,20 +307,25 @@ export function drawClashStrip(ctx, state) {
   ctx.fillStyle = PALETTE.dim;
   ctx.fillText('COURT', area.x + area.w - 28 - 44, area.y + area.h / 2);
 
-  ctx.textAlign = 'center';
+  // The counter wheel, small, in the middle of the strip: it is the rule that decides a close clash,
+  // so it belongs on the table rather than only in the side key.
+  const wheelX = area.x + area.w / 2;
+  const wheelY = area.y + area.h / 2;
   if (settled && state.lastClash !== null) {
     const result = state.lastClash;
     const text = result.winner === 'player' ? `+${result.margin}` : result.winner === 'rival' ? `-${Math.abs(result.margin)}` : 'EVEN';
+    ctx.textAlign = 'center';
     ctx.fillStyle = result.winner === 'player' ? PALETTE.good : result.winner === 'rival' ? PALETTE.danger : PALETTE.gold;
     ctx.font = '800 22px Georgia, serif';
-    ctx.fillText(text, area.x + area.w / 2, area.y + area.h / 2 - 2);
+    ctx.fillText(text, wheelX, wheelY - 2);
     ctx.font = '700 9px Georgia, serif';
     ctx.fillStyle = 'rgba(207, 216, 205, 0.55)';
-    ctx.fillText('MARGIN', area.x + area.w / 2, area.y + area.h / 2 + 14);
+    ctx.fillText('MARGIN', wheelX, wheelY + 14);
   } else {
+    ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(232, 199, 120, 0.75)';
     ctx.font = '700 13px Georgia, serif';
-    ctx.fillText('THE  CLASH', area.x + area.w / 2, area.y + area.h / 2);
+    ctx.fillText('THE  CLASH', wheelX, wheelY);
   }
   ctx.restore();
 }
