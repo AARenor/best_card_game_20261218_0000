@@ -1,5 +1,5 @@
 // Mouse and keyboard, read off the canvas: a click on a hand card picks it, a click on a sluice lays
-// it there, Enter or the seal button seals the gate, 1 to 7 pick a card, 1-3 with a card in hand lay
+// it there, Enter or the seal button seals the gate, 1 to 8 pick a card, 1-3 with a card in hand lay
 // it, Backspace takes the last card back, R opens a fresh duel and Enter starts one from the title.
 // The stage is scaled to the window, so every pointer position is mapped back into the 1280x800
 // table before it is used.

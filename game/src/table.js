@@ -1,10 +1,10 @@
-// The table: the top bar with both water totals, the three sluices with the Warden's stack above
-// and yours below, the numbers between them, the Warden's committed cards sitting as ghosts in the
-// sluice they will land in, the gate row, and the hand along the bottom. It draws only what the
+// The table: the top bar with both water totals and the Warden's hand, the three sluices with its
+// stack above and yours below, the numbers between them, its committed cards sitting as ghosts in
+// the sluice they will land in, the gate row, and the hand along the bottom. It draws only what the
 // duel state says, and it also answers where the pointer is, so a click and a card cannot disagree.
 
 import { FONT, LANE_NAMES, LAYOUT, PALETTE, RULES, SUITS } from './config.js';
-import { settleLane, stackPower } from './cards.js';
+import { settleLane } from './cards.js';
 import { PHASE } from './duel.js';
 import { postureNote } from './warden.js';
 import { cardBack, cardFace, glyph, panel, roundRect, text, waterBar } from './paint.js';
@@ -98,7 +98,7 @@ function drawLane(ctx, state, lane) {
   const base = spring ? 'rgba(20, 62, 74, 0.72)' : 'rgba(13, 40, 50, 0.62)';
   panel(ctx, x, LAYOUT.lanes.y + 4, w, LAYOUT.lanes.h, base, spring ? PALETTE.brassDim : PALETTE.rule, 14, spring ? 2 : 1);
   if (spring) {
-    text(ctx, 'SPRING · PAYS DOUBLE', x + w / 2, LAYOUT.label.spring, {
+    text(ctx, 'SPRING \u00b7 PAYS DOUBLE', x + w / 2, LAYOUT.label.spring, {
       font: `700 11px ${FONT.ui}`,
       fill: PALETTE.brass,
       align: 'center',
@@ -118,11 +118,11 @@ function drawLane(ctx, state, lane) {
   const committed = ghosts.length > 0;
   // A sluice the player is winning right now glows at its edge, so the board reads at a glance
   // without reading a single number.
-  const preview = settleLane(mine, [...theirs, ...ghosts], spring);
-  if (preview.winner === 'you' || preview.winner === 'it') {
+  const result = settleLane(mine, [...theirs, ...ghosts], spring);
+  if (result.winner === 'you' || result.winner === 'it') {
     ctx.save();
     roundRect(ctx, x + 2, LAYOUT.lanes.y + 6, w - 4, LAYOUT.lanes.h - 4, 13);
-    ctx.strokeStyle = preview.winner === 'you' ? 'rgba(111, 214, 201, 0.5)' : 'rgba(226, 112, 90, 0.42)';
+    ctx.strokeStyle = result.winner === 'you' ? 'rgba(111, 214, 201, 0.5)' : 'rgba(226, 112, 90, 0.42)';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
@@ -167,39 +167,38 @@ function drawLane(ctx, state, lane) {
   });
 
   // The measure: what each side holds or will hold, and the number the sluice is worth right now.
-  const result = preview;
   const measureY = LAYOUT.measure.y;
   panel(ctx, x + 16, measureY, w - 32, LAYOUT.measure.h, 'rgba(4, 16, 22, 0.75)', PALETTE.ruleSoft, 10);
-  text(ctx, String(result.it), x + 58, measureY + 50, {
-    font: `700 34px ${FONT.display}`,
+  text(ctx, String(result.it), x + 58, measureY + 44, {
+    font: `700 32px ${FONT.display}`,
     fill: PALETTE.it,
     align: 'center',
   });
-  text(ctx, String(result.you), x + w - 58, measureY + 50, {
-    font: `700 34px ${FONT.display}`,
+  text(ctx, String(result.you), x + w - 58, measureY + 44, {
+    font: `700 32px ${FONT.display}`,
     fill: PALETTE.you,
     align: 'center',
   });
-  text(ctx, 'VS', x + w / 2, measureY + 34, {
-    font: `700 13px ${FONT.ui}`,
+  text(ctx, 'VS', x + w / 2, measureY + 30, {
+    font: `700 12px ${FONT.ui}`,
     fill: PALETTE.dim,
     align: 'center',
     spacing: 2,
   });
   if (result.winner === 'you' && result.damage > 0) {
-    text(ctx, `+${result.damage}`, x + w / 2, measureY + 62, {
-      font: `700 22px ${FONT.ui}`,
+    text(ctx, `+${result.damage}`, x + w / 2, measureY + 54, {
+      font: `700 21px ${FONT.ui}`,
       fill: PALETTE.you,
       align: 'center',
     });
   } else if (result.winner === 'it' && result.youTake > 0) {
-    text(ctx, `-${result.youTake}`, x + w / 2, measureY + 62, {
-      font: `700 22px ${FONT.ui}`,
+    text(ctx, `-${result.youTake}`, x + w / 2, measureY + 54, {
+      font: `700 21px ${FONT.ui}`,
       fill: PALETTE.hurt,
       align: 'center',
     });
   } else {
-    text(ctx, result.winner === 'tie' ? 'level' : 'open', x + w / 2, measureY + 60, {
+    text(ctx, result.winner === 'tie' ? 'level' : 'open', x + w / 2, measureY + 52, {
       font: `600 15px ${FONT.ui}`,
       fill: PALETTE.muted,
       align: 'center',
@@ -207,8 +206,6 @@ function drawLane(ctx, state, lane) {
   }
 
   // Your stack, with the room left shown as empty slots so the limit is visible.
-  // Two full-width cards fill the sluice exactly; one sits in the first slot, so an empty sluice
-  // still shows where the second card would go.
   const mx = stackX(lane, RULES.laneMax);
   for (let slot = 0; slot < RULES.laneMax; slot += 1) {
     const card = mine[slot];
@@ -262,7 +259,7 @@ function drawGate(ctx, state) {
   // The gate button says what the bell is waiting for: a card, a seal, or the Warden's answer.
   const open = state.phase === PHASE.YOURS;
   const armed = open && state.you.played.some((lane) => lane.length > 0);
-  const label = armed ? 'SEAL THE GATE  ⏎' : open ? 'LAY A CARD FIRST' : 'THE WARDEN ANSWERS';
+  const label = armed ? 'SEAL THE GATE  \u23ce' : open ? 'LAY A CARD FIRST' : 'THE WARDEN ANSWERS';
   const bx = 40;
   const by = row.y + 6;
   panel(ctx, bx, by, 260, 40, armed ? PALETTE.brass : 'rgba(224, 183, 106, 0.12)', null, 8);
@@ -272,15 +269,20 @@ function drawGate(ctx, state) {
     align: 'center',
     spacing: 1.4,
   });
+  text(ctx, 'click a card, then a sluice', 320, row.y + 32, {
+    font: `500 13px ${FONT.ui}`,
+    fill: PALETTE.muted,
+  });
 
   // The Warden's posture, named, with what it means: the counter is a choice, not a guess.
   const posture = state.posture ?? 'COVER';
-  text(ctx, `THE WARDEN · ${posture}`, 660, row.y + 22, {
+  text(ctx, `THE WARDEN \u00b7 ${posture}`, 664, row.y + 22, {
     font: `700 13px ${FONT.ui}`,
     fill: PALETTE.it,
     spacing: 1.6,
   });
-  text(ctx, postureNote(posture), 660, row.y + 41, {
+  text(ctx, postureNote(posture), 664, row.y + 41, {
+    maxWidth: 400,
     font: `500 13px ${FONT.ui}`,
     fill: PALETTE.muted,
   });
@@ -289,6 +291,7 @@ function drawGate(ctx, state) {
     font: `500 13px ${FONT.ui}`,
     fill: PALETTE.text,
     align: 'right',
+    maxWidth: 520,
   });
 }
 
@@ -412,5 +415,5 @@ export function handAt(point, count) {
 
 /** True when the seal button was pressed. */
 export function sealAt(point) {
-  return point.x >= 40 && point.x <= 300 && point.y >= LAYOUT.gate.y + 8 && point.y <= LAYOUT.gate.y + 48;
+  return point.x >= 40 && point.x <= 300 && point.y >= LAYOUT.gate.y + 6 && point.y <= LAYOUT.gate.y + 46;
 }

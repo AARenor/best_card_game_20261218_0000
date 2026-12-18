@@ -55,9 +55,11 @@ export function settleLane(mine, theirs, spring) {
   if (you > it) {
     const pierce = holds(mine, 'salt') ? RULES.saltPierce : 0;
     const ward = holds(theirs, 'reed') ? RULES.reedWard : 0;
-    return { you, it, spring, winner: 'you', damage: Math.max(0, Math.min(you - it + pierce, cap) - ward), youTake: 0 };
+    const damage = Math.max(0, Math.min(you - it + pierce, cap) - ward);
+    return { you, it, spring, winner: 'you', damage, youTake: 0 };
   }
   const pierce = holds(theirs, 'salt') ? RULES.saltPierce : 0;
   const ward = holds(mine, 'reed') ? RULES.reedWard : 0;
-  return { you, it, spring, winner: 'it', damage: 0, youTake: Math.max(0, Math.min(it - you + pierce, cap) - ward) };
+  const youTake = Math.max(0, Math.min(it - you + pierce, cap) - ward);
+  return { you, it, spring, winner: 'it', damage: 0, youTake };
 }

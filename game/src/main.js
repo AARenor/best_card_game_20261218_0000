@@ -34,7 +34,10 @@ function readQuery() {
   const params = new URLSearchParams(window.location.search);
   const shot = params.get('shot');
   const seed = Number(params.get('seed') ?? '1');
-  return { shot: shot === 'start' || shot === 'play' || shot === 'end' ? shot : null, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 };
+  return {
+    shot: shot === 'start' || shot === 'play' || shot === 'end' ? shot : null,
+    seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1,
+  };
 }
 
 /** Speaks a line for a screen reader after each bell, so the game is playable without sight of it. */
@@ -42,18 +45,23 @@ function announce(line) {
   if (status !== null) status.textContent = line;
 }
 
+/** A seed for a duel the player starts, fresh each time. */
+function freshSeed() {
+  return Math.floor(Math.random() * 100000) + 1;
+}
+
 /** Opens a fresh duel and shows the table. */
 function openDuel(seed) {
   game.state = createDuel(seed);
   game.screen = 'table';
   game.clock = 0;
-  announce(`Bell 1. Your gate holds ${game.state.you.water} water. The Warden shows ${game.state.surge === null ? 'nothing' : `a card for the middle sluice`}.`);
+  announce(`Bell 1. Your gate holds ${game.state.you.water} water. The Warden commits ${game.state.posture}.`);
 }
 
 /** A click anywhere on the title or an ending: start, or start again. */
 function startFrom(point) {
   if (game.screen === 'title' || game.screen === 'end') {
-    openDuel(Math.floor(Math.random() * 100000) + 1);
+    openDuel(freshSeed());
     return true;
   }
   return false;
@@ -88,19 +96,15 @@ function press(point) {
 /** A key from the window: numbers, Enter, Backspace, R and Escape. */
 function key(name) {
   if (name === 'Enter' || name === ' ') {
-    if (game.screen === 'title') {
-      openDuel(Math.floor(Math.random() * 100000) + 1);
-      return;
-    }
-    if (game.screen === 'end') {
-      openDuel(Math.floor(Math.random() * 100000) + 1);
+    if (game.screen === 'title' || game.screen === 'end') {
+      openDuel(freshSeed());
       return;
     }
     if (sealGate(game.state)) announce('Gate sealed. The Warden answers.');
     return;
   }
   if (name === 'r' || name === 'R') {
-    openDuel(Math.floor(Math.random() * 100000) + 1);
+    openDuel(freshSeed());
     return;
   }
   if (name === 'Escape') {
@@ -126,17 +130,19 @@ function key(name) {
 /** The frame: advance the clock, draw the screen that is up, and keep the status line current. */
 function frame(dt) {
   game.clock += dt;
-  if (game.screen === 'table') {
-    const before = game.state.you.water + game.state.it.water;
-    advance(game.state, dt);
-    if (game.state.phase === PHASE.OVER) {
-      game.screen = 'end';
-      game.clock = 0;
-      announce(game.state.result !== null && game.state.result.win ? 'Victory. The gate holds.' : 'Defeat. Your gate is lost.');
-      return;
-    }
-    const after = game.state.you.water + game.state.it.water;
-    if (after !== before) announce(`Water: yours ${game.state.you.water}, the Warden ${game.state.it.water}.`);
+  if (game.screen !== 'table') return;
+  const before = game.state.you.water + game.state.it.water;
+  advance(game.state, dt);
+  if (game.state.phase === PHASE.OVER) {
+    game.screen = 'end';
+    game.clock = 0;
+    const won = game.state.result !== null && game.state.result.win;
+    announce(won ? 'Victory. The gate holds.' : 'Defeat. Your gate is lost.');
+    return;
+  }
+  const after = game.state.you.water + game.state.it.water;
+  if (after !== before) {
+    announce(`Water: yours ${game.state.you.water}, the Warden ${game.state.it.water}.`);
   }
 }
 

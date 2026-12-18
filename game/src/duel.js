@@ -28,6 +28,7 @@ export function createDuel(seed) {
     it: { water: RULES.water, hand: [], played: [[], [], []], deck: makeDeck(next) },
     picked: null,
     plan: [],
+    posture: 'COVER',
     bellDamage: { you: 0, it: 0 },
     result: null,
     log: [],
@@ -40,9 +41,11 @@ export function createDuel(seed) {
   return state;
 }
 
-/** Deals both hands for the bell and commits the Warden's plan for it, face up. The first bell
- * opens with a full hand; every later bell draws its two, which is what makes a big hand a choice
- * about what to keep rather than a trickle. */
+/**
+ * Deals both hands for the bell and commits the Warden's plan for it, face up. The first bell opens
+ * with a full hand; every later bell draws its two, which is what makes a big hand a choice about
+ * what to keep rather than a trickle.
+ */
 export function dealBell(state) {
   const draw = state.bell === 1 ? RULES.handStart : RULES.drawPerBell;
   state.you.hand.push(...drawCards(state.you.deck, draw));
@@ -78,8 +81,8 @@ function later(state, delay, fn) {
 }
 
 /** A floating number over a sluice: the damage a card or a settled sluice dealt. */
-function float(state, lane, text, kind) {
-  state.floats.push({ lane, text, kind, life: 1.5 });
+function float(state, lane, value, kind) {
+  state.floats.push({ lane, text: value, kind, life: 1.5 });
 }
 
 /** How much room a sluice has left for the player's cards. */
@@ -200,13 +203,15 @@ function endBell(state) {
   dealBell(state);
 }
 
-/** Decides the duel and holds the result the end screen reads. */
+/**
+ * Decides the duel and holds the result the end screen reads. Both gates can run dry in the same
+ * bell: then the side that took more water off the other that bell wins it, and an exact tie goes
+ * to the Warden, which is holding its own gate.
+ */
 function finish(state) {
   state.phase = PHASE.OVER;
   const mine = state.you.water;
   const theirs = state.it.water;
-  // Both gates can run dry in the same bell: then the side that took more water off the other that
-  // bell wins it, and an exact tie goes to the Warden, which is holding its own gate.
   const swing = state.bellDamage.you - state.bellDamage.it;
   const win = mine > theirs || (mine === theirs && swing > 0);
   state.result = { win, draw: false, mine, theirs, bell: state.bell, swing };

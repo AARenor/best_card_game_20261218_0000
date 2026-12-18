@@ -23,8 +23,3 @@ export function shuffle(items, next) {
   }
   return items;
 }
-
-/** An integer in [low, high], both ends included. */
-export function pick(low, high, next) {
-  return low + Math.floor(next() * (high - low + 1));
-}

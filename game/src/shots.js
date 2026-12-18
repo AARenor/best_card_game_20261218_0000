@@ -1,8 +1,8 @@
 // The staged scenes behind ?shot=start|play|end, and ?seed=N. Each one plays the real rules forward
 // from a fresh duel with a pilot on the player's side, so the frame is what a real duel of that
 // length looks like, and the same seed always gives the same frame. The play shot is picked from the
-// bells the pilot actually reaches: the busiest moment of the duel, caught just after the Warden's
-// first card lands, so the still holds both stacks, both totals and a damage number.
+// bells the pilot actually reaches: the busiest moment of the duel, caught just after the gate seals,
+// so the still holds both stacks, both totals and the Warden's committed answer.
 
 import { RULES, STEP } from './config.js';
 import { advance, createDuel, PHASE, pickCard, placeCard, sealGate } from './duel.js';
@@ -25,8 +25,11 @@ function placementScore(state, lane, card) {
   return mine - theirs;
 }
 
-/** The pilot's best placement this bell: every card in every sluice, best swing first. A sluice it
- * already holds gets a bonus, so the pilot stacks rather than spreading one card thin everywhere. */
+/**
+ * The pilot's best placement this bell: every card in every sluice, best swing first. A sluice it
+ * already holds gets a bonus, so the pilot stacks rather than spreading one card thin everywhere,
+ * and an empty sluice gets one of its own so the board fills up.
+ */
 function bestPlacement(state) {
   let best = null;
   let bestScore = -Infinity;
@@ -34,10 +37,7 @@ function bestPlacement(state) {
     for (const lane of [0, 1, 2]) {
       if (state.you.played[lane].length >= RULES.laneMax) continue;
       const stack = state.you.played[lane].length > 0 ? 3 : 0;
-      // Covering an empty sluice is worth something on its own: a board with three contested
-      // sluices is the game at its clearest, and the pilot plays to show it.
       const cover = state.you.played[lane].length === 0 ? 5 : 0;
-      // The spring is the sluice the whole game turns on, so the pilot always contests it.
       const spring = lane === 1 ? 4 : 0;
       const score = placementScore(state, lane, card) + stack + cover + spring;
       if (score > bestScore) {
@@ -49,10 +49,9 @@ function bestPlacement(state) {
   return best;
 }
 
-/** One player action: lay a card, and seal once two sluices are filled or the hand is spent. */
+/** One player action: two cards where they swing the bell most, then seal the gate. */
 function pilotMove(state) {
   if (state.phase !== PHASE.YOURS) return;
-  // Two cards where they swing the bell most, so the Warden has a real board to answer.
   for (let step = 0; step < 2; step += 1) {
     const move = bestPlacement(state);
     if (move === null || move.score <= 0) break;
@@ -189,7 +188,9 @@ function snapshot(state) {
     phase: state.phase,
     you: clone(state.you),
     it: clone(state.it),
-    plan: state.plan === null ? null : { posture: state.plan.posture, cards: state.plan.cards.map((entry) => ({ ...entry })) },
+    plan: state.plan === null
+      ? null
+      : { posture: state.plan.posture, cards: state.plan.cards.map((entry) => ({ ...entry })) },
     posture: state.posture,
     log: state.log.slice(),
     queue: state.queue.map((item) => ({ at: item.at, fn: item.fn })),

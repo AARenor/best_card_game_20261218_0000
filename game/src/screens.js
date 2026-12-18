@@ -2,8 +2,8 @@
 // one huge word, one huge number and a line of what happened, so the win and the loss read at a
 // glance even in a thumbnail cell of the judge's sheet.
 
-import { FONT, LAYOUT, PALETTE, RULES, SUITS } from './config.js';
-import { cardBack, cardFace, glyph, panel, roundRect, text, waterBar } from './paint.js';
+import { FONT, PALETTE, RULES, SUITS } from './config.js';
+import { cardBack, cardFace, glyph, panel, text, waterBar } from './paint.js';
 
 /** A fanned row of cards behind the title, dealt out of the deck so the art is the game's own. */
 function fan(ctx, cards, cx, cy, spread, size, tilt) {
@@ -83,7 +83,7 @@ export function drawTitle(ctx, state, clock) {
   SUITS.forEach((suit, index) => {
     const x = 248 + index * 204;
     glyph(ctx, suit, x + 9, 662, 20, suit.colour);
-    text(ctx, `${suit.name} · ${suit.role}`, x + 26, 667, {
+    text(ctx, `${suit.name} \u00b7 ${suit.role}`, x + 26, 667, {
       font: `700 13px ${FONT.ui}`,
       fill: suit.colour,
       spacing: 1.2,
@@ -99,7 +99,7 @@ export function drawTitle(ctx, state, clock) {
     alpha: pulse,
     spacing: 3,
   });
-  text(ctx, '30 water a side · nine bells · the middle sluice pays double', 640, 776, {
+  text(ctx, '34 water a side \u00b7 nine bells \u00b7 the middle sluice pays double', 640, 776, {
     font: `500 12px ${FONT.ui}`,
     fill: PALETTE.dim,
     align: 'center',

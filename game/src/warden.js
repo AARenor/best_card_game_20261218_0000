@@ -1,7 +1,7 @@
 // The Warden's mind. It reads the player's last bell, commits its whole answer face up before the
 // player lays a card, and then plays exactly what it showed, one card per beat. Nothing is hidden
 // and nothing is re-decided after the gate seals: the player's turn is a puzzle against a plan they
-// can see, which is what makes the Warden counterable rather than lucky. It has three postures and
+// can see, which is what makes the Warden counterable rather than lucky. It has four postures and
 // names the one it is taking, so the counter is a choice and not a guess.
 
 import { RULES, SUIT } from './config.js';
@@ -34,14 +34,17 @@ function hotLane(state) {
 }
 
 /**
- * The bell's plan: `[{ lane, card }, ...]`, committed in order and shown to the player as ghost
- * cards in the sluices they will land in, under the name of the posture it is taking.
+ * The bell's plan: `{ posture, cards }`, with `cards` a list of `{ lane, card }` committed in order
+ * and shown to the player as ghost cards in the sluices they will land in, under the name of the
+ * posture it is taking.
  *
  * - SPRING PRESS stacks both cards in the middle sluice, which pays double: give it up and it costs
  *   up to nine water, so the player must answer it there.
  * - SPLIT TIDE covers both outer sluices and leaves the spring open: the player can take the double
  *   sluice cheaply, but only by leaving an outer one to the Warden.
  * - COVER answers the sluice the player hit hardest last bell, and holds the spring with one card.
+ * - HELD TIDE spends one card and keeps its hand deep, so the player can win the rest of the board
+ *   cheaply and the Warden can afford a big bell later.
  */
 export function planBell(state) {
   const hand = state.it.hand.slice();
@@ -78,7 +81,6 @@ export function planBell(state) {
     take(best, 0);
     take(second, 2);
   } else if (posture === 'HELD TIDE') {
-    // It holds a card back to keep its hand deep: one card, and the player can win the rest cheaply.
     take(best, 1);
   } else {
     const lane = hotLane(state);

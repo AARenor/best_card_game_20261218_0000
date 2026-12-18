@@ -1,6 +1,6 @@
 // The fixed shape of the tidegate table and every number the duel is tuned by. The game draws into
-// a 1280x800 stage that the browser scales to the window, so one screenshot is the same picture on
-// any machine and the contact sheet the judge sees is the table exactly as it is played.
+// a 1280x800 stage the browser scales to the window, so one screenshot is the same picture on any
+// machine and the contact sheet the judge sees is the table exactly as it is played.
 
 export const VIEW = { width: 1280, height: 800 };
 
@@ -14,15 +14,11 @@ export const RULES = {
   drawPerBell: 2,
   bellMax: 9,
   laneMax: 2,
-  // The Warden is one hand at the gate, not a crew: it answers a sluice with one card, so a stacked
-  // sluice is how the player outmuscles it, and its shown surge is the card it spends there.
-  itLaneMax: 1,
-  // A sluice pays its winner the difference in totals, held to a cap, and the spring sluice pays
-  // double, so a rout there is worth fighting for.
+  // A sluice pays its winner the difference in totals, held to a cap, and the spring pays double.
   capPlain: 5,
   capSpring: 9,
-  // The Warden's turn is paced in beats of about 700 ms per card, so its choice can be watched and
-  // its numbers read instead of the whole turn resolving in one frame.
+  // The Warden's turn is paced in beats of about 700 ms per card, so its answer can be watched and
+  // its numbers read instead of resolving in one frame.
   beat: 0.7,
   slide: 0.4,
   settle: 0.62,
@@ -33,7 +29,7 @@ export const RULES = {
 };
 
 /**
- * The four suits, each told apart by colour and by a shape: a triangle, a ring, a square and a
+ * The four waters, each told apart by colour and by a shape: a triangle, a ring, a square and a
  * diamond. Each prints its role on the card, so a card is worth more than its number.
  */
 export const SUITS = [
@@ -92,7 +88,7 @@ export const LAYOUT = {
   myRow: 362,
   gate: { x: 0, y: 536, w: 1280, h: 52 },
   hint: { y: 592, h: 22 },
-  hand: { y: 604, w: 118, h: 158, gap: 12, x0: 191 },
+  hand: { y: 604, w: 118, h: 158, gap: 12 },
   foot: { y: 784, h: 16 },
 };
 

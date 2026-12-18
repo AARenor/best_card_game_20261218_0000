@@ -40,6 +40,7 @@ export function text(ctx, value, x, y, options = {}) {
     baseline = 'alphabetic',
     alpha = 1,
     spacing = 0,
+    maxWidth = 0,
   } = options;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -47,11 +48,14 @@ export function text(ctx, value, x, y, options = {}) {
   ctx.fillStyle = fill;
   ctx.textAlign = align;
   ctx.textBaseline = baseline;
+  // `maxWidth` squeezes a long line into the room it has instead of letting it run over its
+  // neighbour: the duel log uses it, since a log line can be any length.
+  const fit = maxWidth > 0 ? [maxWidth] : [];
   if (spacing === 0) {
-    ctx.fillText(value, x, y);
+    ctx.fillText(value, x, y, ...fit);
   } else {
     ctx.letterSpacing = `${spacing}px`;
-    ctx.fillText(value, x, y);
+    ctx.fillText(value, x, y, ...fit);
     ctx.letterSpacing = '0px';
   }
   ctx.restore();
@@ -173,7 +177,7 @@ export function cardFace(ctx, card, x, y, w, h, options = {}) {
 
 /** The back of a card: the Warden's own mark, so an unplayed card is still part of the design. */
 export function cardBack(ctx, x, y, w, h, scale = 1) {
-  const radius = Math.max(6, w * 0.09);
+  const radius = Math.max(4, w * 0.14);
   ctx.save();
   panel(ctx, x, y, w, h, '#0a2b36', null, radius);
   ctx.save();
