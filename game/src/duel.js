@@ -165,6 +165,12 @@ function finish(duel) {
 
 /** Clear the table for the next round: both pans empty, both hands topped up from the decks. */
 function nextRound(duel) {
+  // Every ingot on either pan is spent: it leaves that side's hand for good, and both hands are
+  // topped back up from their own decks. This is the whole economy of the duel, so a heavy pan now
+  // is a light hand in the next round.
+  const spent = new Set([...duel.laid.map((card) => card.id), ...duel.vaneLaid.map((card) => card.id)]);
+  duel.hand = duel.hand.filter((card) => !spent.has(card.id));
+  duel.vaneHand = duel.vaneHand.filter((card) => !spent.has(card.id));
   duel.laid = [];
   duel.vaneLaid = [];
   duel.vanePlan = [];
