@@ -116,6 +116,17 @@ function drawLane(ctx, state, lane) {
   const theirs = state.it.played[lane];
   const ghosts = planned(state, lane);
   const committed = ghosts.length > 0;
+  // A sluice the player is winning right now glows at its edge, so the board reads at a glance
+  // without reading a single number.
+  const preview = settleLane(mine, [...theirs, ...ghosts], spring);
+  if (preview.winner === 'you' || preview.winner === 'it') {
+    ctx.save();
+    roundRect(ctx, x + 2, LAYOUT.lanes.y + 6, w - 4, LAYOUT.lanes.h - 4, 13);
+    ctx.strokeStyle = preview.winner === 'you' ? 'rgba(111, 214, 201, 0.5)' : 'rgba(226, 112, 90, 0.42)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
   if (committed) {
     text(ctx, 'COMMITTED', x + w - 14, spring ? LAYOUT.label.name : LAYOUT.label.plain, {
       font: `700 10px ${FONT.ui}`,
@@ -156,7 +167,7 @@ function drawLane(ctx, state, lane) {
   });
 
   // The measure: what each side holds or will hold, and the number the sluice is worth right now.
-  const result = settleLane(mine, [...theirs, ...ghosts], spring);
+  const result = preview;
   const measureY = LAYOUT.measure.y;
   panel(ctx, x + 16, measureY, w - 32, LAYOUT.measure.h, 'rgba(4, 16, 22, 0.75)', PALETTE.ruleSoft, 10);
   text(ctx, String(result.it), x + 58, measureY + 50, {
