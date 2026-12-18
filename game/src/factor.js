@@ -38,10 +38,16 @@ export function describePlan(set, doubleRound, cap) {
   if (set.length === 0) return 'The Factor weighs nothing this round.';
   const laid = weigh(set);
   const ingots = set.map((card) => `${card.value} ${card.name}`).join(' + ');
-  const shape = laid.pair ? ' (pair)' : laid.run ? ' (run)' : '';
-  const flux = laid.flux > 0 ? ', flux doubling' : '';
-  const bank = Math.min(doubleRound ? cap + 3 : cap, laid.total);
-  return `VANE LAYS ${ingots}${shape}${flux}: ${laid.total} ON THE PAN, BANKING ${bank}. BEAT IT.`;
+  const shape = laid.pair ? ' (PAIR)' : laid.run ? ' (RUN)' : '';
+  const flux = laid.flux > 0 ? ' +FLUX' : '';
+  return `VANE LAYS ${ingots}${shape}${flux}, BANKS ${Math.min(doubleRound ? cap + 3 : cap, laid.total)}`;
+}
+
+/** The number the Assayer has to beat: the Factor's pan once the weighing is settled, else its plan. */
+export function targetNumber(duel) {
+  if (duel.result !== null && (duel.phase === 'weigh' || duel.phase === 'bank')) return duel.result.rivalTotal;
+  if (duel.vanePlan.length === 0) return 0;
+  return weigh(duel.vanePlan).total;
 }
 
 /** The Factor's short read of the player's pan, printed as a taunt beside its plan. */

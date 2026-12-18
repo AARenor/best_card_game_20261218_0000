@@ -4,6 +4,7 @@
 import { LAYOUT, ORES, PALETTE, RULES, VIEW } from './config.js';
 import { beamTilt, panTotals, turnWord } from './duel.js';
 import { fitLine, glyph, line, panel, paintRoom, smallCaps } from './brushes.js';
+import { targetNumber } from './factor.js';
 import { paintIngot, paintPan } from './ingots.js';
 
 /** The header: the office's name on the left, the round and whose decision in the middle. */
@@ -245,12 +246,23 @@ export function paintBalance(ctx, duel) {
 export function paintIntent(ctx, duel) {
   const box = LAYOUT.intent;
   panel(ctx, box.x, box.y, box.w, box.h, 'rgba(224, 138, 106, 0.46)');
-  smallCaps(ctx, 'VANE INTENDS', box.x + 18, box.y + 35, 19, PALETTE.rival, 2.4);
+
+  // The number to beat, set as large as the strip allows: the one figure a player must read.
+  const target = targetNumber(duel);
+  ctx.save();
+  ctx.font = `700 34px "Trebuchet MS", "Segoe UI", sans-serif`;
+  ctx.fillStyle = PALETTE.rival;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'right';
+  ctx.fillText(String(target), box.x + 96, box.y + 42);
+  ctx.restore();
+  smallCaps(ctx, 'TO BEAT', box.x + 108, box.y + 40, 16, 'rgba(255,236,206,0.92)', 1.6);
+
   const said = duel.phase === 'deal' ? 'The Factor sorts its hand and says nothing yet.' : duel.vaneSaid;
-  const readWidth = duel.vaneRead.length > 0 ? 250 : 0;
-  fitLine(ctx, said, box.x + 190, box.y + 36, 23, PALETTE.parchment, 500, 'left', box.w - 210 - readWidth);
+  const readWidth = duel.vaneRead.length > 0 ? 268 : 0;
+  fitLine(ctx, said, box.x + 196, box.y + 38, 26, PALETTE.parchment, 500, 'left', box.w - 216 - readWidth);
   if (duel.vaneRead.length > 0) {
-    line(ctx, duel.vaneRead, box.x + box.w - 18, box.y + 35, 17, 'rgba(242,228,196,0.64)', 400, 'right');
+    line(ctx, duel.vaneRead, box.x + box.w - 18, box.y + 37, 17, 'rgba(242,228,196,0.70)', 400, 'right');
   }
 }
 
