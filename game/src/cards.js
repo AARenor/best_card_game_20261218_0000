@@ -1,67 +1,46 @@
-// Cards, the pull weighing rules, contest scoring and the greedy best pick.
-import { RULES, SUITS } from './config.js';
+// The deck of the market: four trades, each numbered one to nine, and the lot a play makes.
+import { SUITS, suitOf } from './config.js';
+import { shuffle } from './random.js';
 
-// Builds the forty card deck (four suits, values one to nine) and shuffles it.
-export function makeDeck(random) {
-  const deck = [];
+export const VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+// One deck per stall: 36 cards, shuffled from the seed so the same address deals the same duel.
+export function buildDeck(rng) {
+  const cards = [];
   for (const suit of SUITS) {
-    for (let value = 1; value <= RULES.cardMax; value += 1) {
-      deck.push({ id: suit.key + value, suit: suit.key, value });
-    }
+    for (const value of VALUES) cards.push({ id: `${suit.key}${value}`, suit: suit.key, value });
   }
-  return random.shuffle(deck);
+  return shuffle(cards, rng);
 }
 
-// Scores a set of laid cards. Pair, ladder, lit suit and MOTH draw are all separate lines.
-export function weighPull(cards, litSuit, vaneCount = 2) {
-  const plain = cards.reduce((sum, c) => sum + c.value, 0);
-  const lines = [];
-  let pair = 0;
-  if (cards.length === 2 && cards[0].suit === cards[1].suit) {
-    pair = RULES.pairBonus + (cards[0].suit === 'iron' ? RULES.ironPairExtra : 0);
-    lines.push({ label: cards[0].suit === 'iron' ? 'IRON PAIR' : 'PAIR', value: pair });
+// Takes n cards from a stall's draw pile, turning its discard back over when the pile runs out.
+export function take(pile, n, rng) {
+  const out = [];
+  for (let i = 0; i < n; i += 1) {
+    if (pile.draw.length === 0) pile.draw = shuffle(pile.discard, rng);
+    if (pile.draw.length === 0) break;
+    out.push(pile.draw.pop());
   }
-  let ladder = 0;
-  if (cards.length === 2 && Math.abs(cards[0].value - cards[1].value) === 1) {
-    ladder = RULES.ladderBonus;
-    lines.push({ label: 'LADDER', value: ladder });
-  }
-  const lit = cards.filter((c) => c.suit === litSuit).length;
-  const litBonus = lit * RULES.litBonus;
-  if (litBonus) lines.push({ label: 'LIT ' + lit, value: litBonus });
-  const moth = cards.filter((c) => c.suit === 'moth').length;
-  const draw = moth * vaneCount;
-  if (draw) lines.push({ label: 'MOTH READ', value: draw });
-  const salt = cards.filter((c) => c.suit === 'salt').length * RULES.saltCut;
-  const total = plain + pair + ladder + litBonus + draw;
-  return { total, plain, lines, salt, draw, moth };
+  return out;
 }
 
-// Resolves a pull: the player's weighed total against Vesper's plain sum plus tithe, salt cutting it.
-export function contestPull(yours, theirs, litSuit) {
-  const you = weighPull(yours, litSuit, theirs.length);
-  const vaneTotal = Math.max(0, theirs.reduce((sum, c) => sum + c.value, 0) + RULES.wellTithe - you.salt);
-  const margin = you.total - vaneTotal;
-  return { you, vane: { total: vaneTotal }, youTotal: you.total, vaneTotal, margin };
-}
-
-// The range to beat shown to the player: the lead plus the tithe, up to the lead doubled plus tithe.
-export function vaneRange(lead, hasHidden) {
-  const base = lead ? lead.value : 0;
-  return { floor: base + RULES.wellTithe, ceiling: (hasHidden ? base * 2 : base) + RULES.wellTithe };
-}
-
-// Picks the highest scoring holdable pair (or single) from a hand for the greedy pilot.
-export function bestPull(hand, litSuit) {
-  let best = { cards: [], total: -1 };
-  for (let i = 0; i < hand.length; i += 1) {
-    for (let j = i + 1; j < hand.length; j += 1) {
-      const cards = [hand[i], hand[j]];
-      const { total } = weighPull(cards, litSuit);
-      if (total > best.total) best = { cards, total };
-    }
-    const solo = weighPull([hand[i]], litSuit);
-    if (solo.total > best.total) best = { cards: [hand[i]], total: solo.total };
+// What a play of one or two cards is worth: the values, plus a lot bonus for a matched trade or a
+// run of neighbouring numbers. Both together is the market's best play and pays the most.
+export function lotOf(cards) {
+  if (cards.length === 0) return { total: 0, bonus: 0, label: 'nothing laid', suit: null, tone: 'empty' };
+  if (cards.length === 1) {
+    return { total: cards[0].value, bonus: 0, label: 'single lot', suit: cards[0].suit, tone: 'single' };
   }
-  return best.cards;
+  const [a, b] = cards;
+  const matched = a.suit === b.suit;
+  const run = Math.abs(a.value - b.value) === 1;
+  const bonus = (matched ? 3 : 0) + (run ? 2 : 0);
+  const higher = a.value >= b.value ? a : b;
+  const label = matched && run ? 'matched run' : matched ? 'matched pair' : run ? 'run' : 'two lots';
+  return { total: a.value + b.value + bonus, bonus, label, suit: matched ? a.suit : higher.suit, tone: 'lot' };
+}
+
+export function suitName(key) {
+  const suit = suitOf(key);
+  return suit === undefined ? '' : suit.name;
 }

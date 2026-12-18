@@ -1,7 +1,7 @@
 // A small screenshot runner (Node 22, standard library only, no install): it starts serve.ts on a free
 // port, opens each entry of shots.json in headless Chrome at the stage's 1280x800, waits out the page's
-// own animation frames, and writes the PNG it sees into out/shots/. The final screenshots/ files are
-// made from those PNGs, so the pictures the judge sees are the game's own current render.
+// own frames, and writes the PNG it sees into out/shots/. The final screenshots/ files are made from
+// those PNGs, so the pictures the judge sees are the game's own current render.
 //
 //   node tools/shoot.mjs            (all shots)
 //   node tools/shoot.mjs 1 3        (just those, by their number in shots.json)
@@ -31,19 +31,30 @@ if (chrome === undefined) {
 }
 
 mkdirSync(join(root, 'out', 'shots'), { recursive: true });
+let failed = 0;
 for (const shot of wanted) {
-  const url = `http://127.0.0.1:${port}/index.html${shot.query}`;
-  const out = join(root, 'out', 'shots', shot.name.replace(/\.(jpg|jpeg|png)$/i, '.png'));
-  const args = [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
-    '--no-sandbox', '--disable-dev-shm-usage', '--virtual-time-budget=8000',
-    '--window-size=1280,800', `--screenshot=${out}`, url,
-  ];
-  await new Promise((resolve) => {
-    const child = spawn(chrome, args, { stdio: 'ignore' });
-    child.on('exit', resolve);
+  const target = join(root, 'out', 'shots', shot.name.replace(/\.(jpg|jpeg|png)$/i, '.png'));
+  const url = `http://localhost:${port}/index.html${shot.query}`;
+  const code = await new Promise((resolve) => {
+    const child = spawn(chrome, [
+      '--headless=new',
+      '--disable-gpu',
+      '--hide-scrollbars',
+      '--no-sandbox',
+      '--force-device-scale-factor=1',
+      '--window-size=1280,800',
+      '--virtual-time-budget=6000',
+      `--screenshot=${target}`,
+      url,
+    ], { stdio: 'ignore' });
+    child.on('exit', (status) => resolve(status ?? 1));
   });
-  console.log(`${out} <- ${shot.query}`);
+  if (code !== 0 || !existsSync(target)) {
+    console.error(`shot ${shot.name} failed (${code})`);
+    failed += 1;
+  } else {
+    console.log(`shot ${shot.name} -> ${target}`);
+  }
 }
-
 server.kill();
+process.exit(failed === 0 ? 0 : 1);

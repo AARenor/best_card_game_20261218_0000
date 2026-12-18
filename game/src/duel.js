@@ -1,204 +1,272 @@
-// The duel state machine: rounds, pulls, holds, and the timed reveal/drain beats.
-import { CLOCK, RULES, SUITS } from './config.js';
-import { makeRandom } from './random.js';
-import { contestPull, makeDeck } from './cards.js';
+// The duel itself: a purse of coins each, nine rounds, and a lot laid against a lot. Every rule
+// lives here as plain state, so a frame can be staged and replayed from the seed alone.
+import { RULES, SUITS, suitOf } from './config.js';
+import { buildDeck, lotOf, take } from './cards.js';
+import { makeRng, hashSeed } from './random.js';
 
-export const PHASE = { choose: 'choose', reveal: 'reveal', float: 'float', drain: 'drain', next: 'next', over: 'over' };
-export const SCREEN = { title: 'title', table: 'table', end: 'end' };
+export const PHASE = { lead: 'lead', pick: 'pick', press: 'press', settle: 'settle', over: 'over' };
 
-const SIDE = () => ({ drops: RULES.drops, deck: [], hand: [], discard: [], laid: [] });
+function newPile(rng) {
+  const deck = buildDeck(rng);
+  return { draw: deck, discard: [] };
+}
 
-// Creates a fresh duel for a seed, dealing both hands and opening round one.
 export function createDuel(seed) {
-  const random = makeRandom(seed);
+  const rng = makeRng(seed === undefined ? hashSeed('saffron-1') : seed);
   const duel = {
-    seed, random, round: 0, litSuit: SUITS[0].key, screen: SCREEN.table, phase: PHASE.choose,
-    timer: 0, you: SIDE(), vane: SIDE(), selected: [], floaters: [], log: [], history: [],
-    result: null, held: false, revealed: false, drained: 0, pulse: 0, pending: null, damage: 0,
+    rng,
+    round: 1,
+    phase: PHASE.lead,
+    timer: 0,
+    purse: { you: RULES.purse, ode: RULES.purse },
+    brace: { you: 0, ode: 0 },
+    hand: [],
+    odeHand: [],
+    piles: { you: newPile(rng), ode: newPile(rng) },
+    lead: null,
+    press: null,
+    pressShown: false,
+    pick: [],
+    lot: null,
+    result: null,
+    log: [],
+    floaters: [],
+    winner: null,
+    lastPlay: null,
   };
-  duel.you.deck = makeDeck(random);
-  duel.vane.deck = makeDeck(random);
-  draw(duel.you, RULES.handSize);
-  draw(duel.vane, 3);
-  beginRound(duel);
+  duel.hand = take(duel.piles.you, RULES.handStart, rng);
+  duel.odeHand = take(duel.piles.ode, RULES.handStart, rng);
+  note(duel, 'The Marigold Stall opens. Eighteen coins each, nine rounds.');
+  startRound(duel);
   return duel;
 }
 
-// Draws n cards into a side, reshuffling its discard when the deck runs out.
-function draw(side, n) {
-  for (let i = 0; i < n; i += 1) {
-    if (!side.deck.length) {
-      side.deck = side.discard;
-      side.discard = [];
+function note(duel, text, tone) {
+  duel.log.push({ text, tone: tone || 'plain' });
+  if (duel.log.length > 5) duel.log.shift();
+}
+
+// What ODE will lay: she leads a middling card face up and keeps a partner in the wings when the
+// pair is worth pressing. Her lead is never her best card, so the round is a read, not a wall.
+function odeChoose(duel) {
+  const hand = duel.odeHand.slice().sort((a, b) => a.value - b.value);
+  const low = hand[Math.floor(hand.length / 3)] || hand[0];
+  const lead = low;
+  let press = null;
+  let best = { total: 0 };
+  for (const card of hand) {
+    if (card.id === lead.id) continue;
+    const lot = lotOf([lead, card]);
+    if (lot.total > best.total) {
+      best = lot;
+      press = card;
     }
-    const card = side.deck.pop();
-    if (card) side.hand.push(card);
+  }
+  // She presses when the pair is strong, and a little more often when she is behind on coins.
+  const behind = duel.purse.ode <= duel.purse.you;
+  const worth = press !== null && best.total >= (behind ? 11 : 13);
+  return { lead, press: worth ? press : null };
+}
+
+function layCards(duel, cards) {
+  for (const card of cards) {
+    const at = duel.hand.findIndex((c) => c.id === card.id);
+    if (at >= 0) duel.hand.splice(at, 1);
+    duel.piles.you.discard.push(card);
   }
 }
 
-// Opens a round: picks the lit suit, Vesper lays its lead and its hidden card.
-function beginRound(duel) {
-  duel.round += 1;
-  duel.litSuit = SUITS[duel.random.int(SUITS.length)].key;
-  duel.phase = PHASE.choose;
+function layOde(duel, cards) {
+  for (const card of cards) {
+    if (card === null) continue;
+    const at = duel.odeHand.findIndex((c) => c.id === card.id);
+    if (at >= 0) duel.odeHand.splice(at, 1);
+    duel.piles.ode.discard.push(card);
+  }
+}
+
+export function startRound(duel) {
+  duel.pick = [];
+  duel.lot = null;
+  duel.result = null;
+  duel.pressShown = false;
+  const choice = odeChoose(duel);
+  duel.lead = choice.lead;
+  duel.press = choice.press;
+  duel.phase = PHASE.lead;
   duel.timer = 0;
-  duel.selected = [];
-  duel.held = false;
-  duel.revealed = false;
-  duel.drained = 0;
-  duel.pending = null;
-  duel.damage = 0;
-  duel.you.laid = [];
-  duel.vane.laid = [];
-  if (duel.vane.hand.length < 3) draw(duel.vane, 3 - duel.vane.hand.length);
-  duel.vane.laid = [duel.vane.hand.shift(), duel.vane.hand.shift()];
 }
 
-// Toggles one card of the player's hand in or out of the pick (at most two).
-export function toggleCard(duel, cardId) {
-  if (duel.phase !== PHASE.choose) return;
-  const at = duel.selected.indexOf(cardId);
-  if (at >= 0) duel.selected.splice(at, 1);
-  else if (duel.selected.length < RULES.playMax) duel.selected.push(cardId);
-  else duel.selected = [duel.selected[1], cardId];
+// The player commits one or two cards; the rival's hidden card turns over, then the lots are weighed.
+export function commit(duel, ids) {
+  if (duel.phase !== PHASE.pick || ids.length === 0) return false;
+  const cards = ids.map((id) => duel.hand.find((c) => c.id === id)).filter((c) => c !== undefined);
+  if (cards.length === 0 || cards.length > RULES.pickMax) return false;
+  layCards(duel, cards);
+  duel.lot = lotOf(cards);
+  duel.lastPlay = cards;
+  duel.phase = PHASE.press;
+  duel.timer = 0;
+  return true;
 }
 
-// Lays the picked cards and starts the reveal beat.
-export function layPull(duel) {
-  if (duel.phase !== PHASE.choose || !duel.selected.length) return;
-  const cards = duel.selected.map((id) => duel.you.hand.find((c) => c.id === id)).filter(Boolean);
-  duel.you.hand = duel.you.hand.filter((c) => !duel.selected.includes(c.id));
-  duel.you.laid = cards;
-  duel.you.discard.push(...cards);
-  duel.selected = [];
-  resolve(duel, contestPull(cards, duel.vane.laid, duel.litSuit));
-}
-
-// Holds the round: costs a drop, draws two cards, no damage either way.
-export function holdRound(duel) {
-  if (duel.phase !== PHASE.choose) return;
-  duel.you.drops = Math.max(0, duel.you.drops - RULES.holdCost);
+export function hold(duel) {
+  if (duel.phase !== PHASE.pick) return false;
+  duel.pick = [];
+  duel.lot = { total: 0, bonus: 0, label: 'you hold', suit: null, tone: 'empty' };
   duel.held = true;
-  duel.you.laid = [];
-  draw(duel.you, RULES.holdDraw);
-  // Holding refreshes the hand: keep the five strongest cards, discard the rest.
-  duel.you.hand.sort((a, b) => b.value - a.value);
-  duel.you.discard.push(...duel.you.hand.splice(RULES.handSize));
-  const lit = SUITS.find((s) => s.key === duel.litSuit).name;
-  say(duel, `Held the round on ${lit}. One drop spent, two cards drawn.`);
-  if (duel.you.drops <= 0) {
-    duel.pending = null;
-    duel.damage = 0;
-    duel.phase = PHASE.over;
-    duel.timer = 0;
-    finish(duel);
-    return;
-  }
-  duel.phase = PHASE.reveal;
+  duel.phase = PHASE.press;
   duel.timer = 0;
+  return true;
 }
 
-// Stores the contest and enters the reveal beat.
-function resolve(duel, contest) {
-  duel.pending = contest;
-  const verdict = contest.margin > 0 ? 'You take it' : contest.margin < 0 ? 'Vesper takes it' : 'Dead heat';
-  say(duel, `Pull ${contest.youTotal} to ${contest.vaneTotal}. ${verdict}.`);
-  duel.phase = PHASE.reveal;
-  duel.timer = 0;
-}
-
-// Pushes one log line, keeping only the newest few.
-function say(duel, line) {
-  duel.log.push(line);
-  if (duel.log.length > 3) duel.log.shift();
-}
-
-// Applies the round outcome after the drain beat: water, history, next round or the end.
+// The weighing: the higher lot takes the round, the gap is the hit, and the winning trade's power fires.
 function settle(duel) {
-  const c = duel.pending;
-  let winner = 'push';
-  if (c && c.margin > 0) winner = 'you';
-  else if (c && c.margin < 0) winner = 'vane';
-  duel.history.push({
-    round: duel.round,
-    youTotal: c ? c.youTotal : 0,
-    vaneTotal: c ? c.vaneTotal : 0,
-    winner,
-    held: duel.held,
-  });
-  duel.you.discard.push(...duel.vane.laid);
-  duel.vane.discard.push(...duel.vane.laid);
-  duel.vane.laid = [];
-  draw(duel.you, Math.max(0, RULES.handSize - duel.you.hand.length));
-  if (duel.you.drops <= 0 || duel.vane.drops <= 0 || duel.round >= RULES.maxRounds) {
-    finish(duel);
-    duel.phase = PHASE.over;
-    duel.timer = 0;
+  const you = duel.lot.total;
+  const odeCards = [duel.lead, duel.pressShown ? duel.press : null].filter((c) => c !== null);
+  const odeLot = lotOf(odeCards);
+  duel.odeLot = odeLot;
+
+  if (duel.held) {
+    let hit = RULES.holdDamage - duel.brace.you;
+    duel.brace.you = 0;
+    hit = Math.max(0, hit);
+    duel.purse.you -= hit;
+    const drawn = take(duel.piles.you, 2, duel.rng);
+    duel.hand.push(...drawn);
+    duel.result = { kind: 'hold', hit, text: `You hold the stall and take ${hit}. Two cards drawn.`, tone: 'ode' };
+    note(duel, `Held: ${hit} coins to ODE, two cards in.`, 'ode');
+    float(duel, 700, 300, `-${hit}`, 'ode');
     return;
   }
-  beginRound(duel);
-}
 
-// Decides the duel and records the result.
-function finish(duel) {
-  const won = duel.vane.drops <= 0 || duel.you.drops > duel.vane.drops;
+  if (you === odeLot.total) {
+    duel.result = { kind: 'tie', hit: 0, text: `Level at ${you}. Neither stall pays.`, tone: 'plain' };
+    note(duel, `Level at ${you}: no coins change hands.`, 'plain');
+    return;
+  }
+
+  const youWin = you > odeLot.total;
+  const gap = Math.min(RULES.maxHit, Math.abs(you - odeLot.total));
+  const suit = suitOf(youWin ? duel.lot.suit : odeLot.suit);
+  let hit = gap;
+  if (suit !== null && suit.key === 'spice') hit += RULES.spiceBonus;
+  const target = youWin ? 'ode' : 'you';
+  const guard = duel.brace[target];
+  duel.brace[target] = 0;
+  hit = Math.max(0, hit - guard);
+  duel.purse[target] -= hit;
+
+  const powers = [];
+  if (suit !== null && youWin) {
+    if (suit.key === 'silk') {
+      duel.purse.you = Math.min(RULES.purse, duel.purse.you + RULES.silkHeal);
+      powers.push(`SILK heals ${RULES.silkHeal}`);
+    } else if (suit.key === 'glass') {
+      const drawn = take(duel.piles.you, RULES.glassDraw, duel.rng);
+      duel.hand.push(...drawn);
+      powers.push(`GLASS draws ${RULES.glassDraw}`);
+    } else if (suit.key === 'iron') {
+      duel.brace.you += RULES.brace;
+      powers.push(`IRON braces ${RULES.brace}`);
+    }
+  }
+  if (suit !== null && !youWin) {
+    if (suit.key === 'silk') duel.purse.ode = Math.min(RULES.purse, duel.purse.ode + RULES.silkHeal);
+    else if (suit.key === 'glass') duel.odeHand.push(...take(duel.piles.ode, RULES.glassDraw, duel.rng));
+    else if (suit.key === 'iron') duel.brace.ode += RULES.brace;
+  }
+
   duel.result = {
-    won,
-    round: duel.round,
-    reason: duel.vane.drops <= 0 ? 'Vesper ran dry' : duel.you.drops <= 0 ? 'Your caravan ran dry' : 'The twelfth round closed',
+    kind: youWin ? 'you' : 'ode',
+    hit,
+    text: youWin
+      ? `Your ${you} beats ${odeLot.total}: ODE pays ${hit}.`
+      : `ODE's ${odeLot.total} beats your ${you}: you pay ${hit}.`,
+    tone: youWin ? 'you' : 'ode',
+    powers,
   };
-  say(duel, won ? 'The well is yours.' : 'The well runs dry.');
+  note(duel, `${youWin ? 'You' : 'ODE'} take the round ${Math.max(you, odeLot.total)}-${Math.min(you, odeLot.total)}${hit > 0 ? `, ${hit} coins` : ''}.`, youWin ? 'you' : 'ode');
+  float(duel, youWin ? 1010 : 270, 300, youWin ? `+${hit}` : `-${hit}`, youWin ? 'you' : 'ode');
 }
 
-// Advances the timed beats by dt seconds. Only one transition per call keeps the clock readable.
-export function stepDuel(duel, dt) {
-  if (duel.phase === PHASE.choose) return;
+function float(duel, x, y, text, tone) {
+  duel.floaters.push({ x, y, text, tone, life: 1 });
+}
+
+// A round's worth of beats: the lead arrives, you pick, the press turns, the lots are weighed, the
+// table is swept. Each beat is long enough to watch, so the rival's turn never resolves in one frame.
+export function advance(duel, dt) {
+  if (duel.phase === PHASE.over) return;
   duel.timer += dt;
-  duel.pulse += dt;
-  for (const f of duel.floaters) f.life -= dt;
+  for (const f of duel.floaters) f.life -= dt / 1400;
   duel.floaters = duel.floaters.filter((f) => f.life > 0);
-  if (duel.phase === PHASE.reveal && duel.timer >= CLOCK.reveal) {
-    duel.revealed = true;
+
+  if (duel.phase === PHASE.lead && duel.timer >= 520) {
+    duel.phase = PHASE.pick;
     duel.timer = 0;
-    const c = duel.pending;
-    if (c && c.margin !== 0) {
-      const big = Math.abs(c.margin) >= RULES.bigMargin;
-      duel.damage = big ? RULES.hitBig : RULES.hit;
-      duel.floaters.push({ text: `-${duel.damage}`, life: CLOCK.float, max: CLOCK.float, good: c.margin > 0 });
-    } else {
-      duel.damage = 0;
-    }
-    duel.phase = PHASE.float;
-  } else if (duel.phase === PHASE.float && duel.timer >= CLOCK.float) {
-    duel.timer = 0;
-    duel.phase = PHASE.drain;
-  } else if (duel.phase === PHASE.drain) {
-    if (duel.drained < duel.damage) {
-      if (duel.timer >= CLOCK.drain) {
-        duel.timer -= CLOCK.drain;
-        duel.drained += 1;
-        const side = duel.pending && duel.pending.margin > 0 ? duel.vane : duel.you;
-        side.drops = Math.max(0, side.drops - 1);
-      }
-    } else {
-      duel.timer = 0;
-      duel.phase = PHASE.next;
-    }
-  } else if (duel.phase === PHASE.next && duel.timer >= CLOCK.next) {
-    duel.timer = 0;
+  } else if (duel.phase === PHASE.press && duel.timer >= RULES.revealMs) {
+    duel.pressShown = true;
     settle(duel);
-  } else if (duel.phase === PHASE.over && duel.timer >= CLOCK.over) {
-    duel.screen = SCREEN.end;
+    duel.phase = PHASE.settle;
     duel.timer = 0;
+  } else if (duel.phase === PHASE.settle && duel.timer >= RULES.settleMs) {
+    finishRound(duel);
   }
 }
 
-// Runs the duel forward by a wall time slice in fixed steps.
-export function advance(duel, seconds) {
-  let left = seconds;
-  while (left > 0) {
-    const step = Math.min(1 / 60, left);
-    stepDuel(duel, step);
-    left -= step;
+function finishRound(duel) {
+  if (duel.purse.you <= 0 || duel.purse.ode <= 0) {
+    duel.phase = PHASE.over;
+    duel.winner = duel.purse.ode <= 0 ? 'you' : 'ode';
+    note(duel, duel.winner === 'you' ? 'The Saffron Stall folds: the market is yours.' : 'The Marigold Stall is emptied.', duel.winner);
+    return;
   }
+  if (duel.round >= RULES.rounds) {
+    duel.phase = PHASE.over;
+    duel.winner = duel.purse.you > duel.purse.ode ? 'you' : 'ode';
+    note(duel, `Nine rounds gone. ${duel.purse.you} to ${duel.purse.ode}.`, duel.winner);
+    return;
+  }
+  duel.round += 1;
+  duel.held = false;
+  // Each stall draws back up to a full hand: laying two cards is not punished, laying the wrong two is.
+  const drawn = take(duel.piles.you, Math.max(0, RULES.handSize - duel.hand.length), duel.rng);
+  const odeDrawn = take(duel.piles.ode, Math.max(0, RULES.handSize - duel.odeHand.length), duel.rng);
+  duel.hand.push(...drawn);
+  duel.odeHand.push(...odeDrawn);
+  while (duel.hand.length > RULES.handMax) duel.piles.you.discard.push(duel.hand.shift());
+  while (duel.odeHand.length > RULES.handMax) duel.piles.ode.discard.push(duel.odeHand.shift());
+  startRound(duel);
+}
+
+// The best lot the player can lay this round, used by the hint line and the rival's read of you.
+export function bestLot(duel) {
+  const hand = duel.hand;
+  let best = { total: 0, cards: [], label: 'nothing' };
+  for (const card of hand) {
+    const lot = lotOf([card]);
+    if (lot.total > best.total) best = { total: lot.total, cards: [card], label: lot.label };
+  }
+  for (let i = 0; i < hand.length; i += 1) {
+    for (let j = i + 1; j < hand.length; j += 1) {
+      const lot = lotOf([hand[i], hand[j]]);
+      if (lot.total > best.total) best = { total: lot.total, cards: [hand[i], hand[j]], label: lot.label };
+    }
+  }
+  return best;
+}
+
+// The highest total the rival's lot could still reach if it presses: the lead plus the best card a
+// stall could hold. It never reads the hidden card, so the picture states a real ceiling, not a peek.
+export function odeCeiling(duel) {
+  if (duel.lead === null) return 0;
+  const shown = lotOf([duel.lead]).total;
+  if (duel.pressShown) return shown;
+  const top = 9 + 3;
+  return Math.max(shown, duel.lead.value + top);
+}
+
+export function suitTable() {
+  return SUITS;
 }
