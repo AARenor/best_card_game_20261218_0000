@@ -5,6 +5,8 @@
 import { COUNTER, LAYOUT, PALETTE, RULES, SUIT_BY_KEY, SUITS, VIEW } from './config.js';
 import { drawCard, drawCardBack, drawSigil, drawSuitChip, roundRect } from './cards.js';
 import { PHASE, hoardSuitOf, selectionReadout } from './duel.js';
+import { flights } from './ai.js';
+import { clash } from './rules.js';
 
 /** A soft radial glow, used for lanterns and for the win flourish. */
 function glow(ctx, cx, cy, radius, color, alpha) {
@@ -336,6 +338,46 @@ export function drawPlayerFlight(ctx, state) {
     captionColor: PALETTE.cyan,
     empty: 'pick up to three cards below, then press Space to fly them',
   });
+  // While the pick is open, the best flight in hand is named at the row's right edge: the game's
+  // rules are solvable, and a player who wants the answer can see what it is worth before flying.
+  if (state.phase !== PHASE.PICK) return;
+  const best = bestFlight(state);
+  if (best === null) return;
+  const area = LAYOUT.playerFlight;
+  ctx.save();
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(232, 199, 120, 0.9)';
+  ctx.font = '700 11px Georgia, serif';
+  ctx.fillText('BEST IN HAND', area.x + area.w - 16, area.y + 18);
+  ctx.fillStyle = PALETTE.parchment;
+  ctx.font = '800 15px Georgia, serif';
+  ctx.fillText(`${best.power} power`, area.x + area.w - 16, area.y + 36);
+  ctx.fillStyle = PALETTE.dim;
+  ctx.font = '600 10px Georgia, serif';
+  ctx.fillText(best.names, area.x + area.w - 16, area.y + 50);
+  ctx.restore();
+}
+
+/**
+ * The strongest flight the player could make right now, scored by the same rules the Court uses:
+ * the highest power, and among equals the one that reads the Court's hoard. Null when the hand is
+ * empty. It is a hint, never an action: nothing here changes the duel.
+ */
+export function bestFlight(state) {
+  if (state.player.hand.length === 0) return null;
+  const hoard = state.readHoard ?? hoardSuitOf(state);
+  let best = null;
+  let bestPower = -1;
+  for (const flight of flights(state.player.hand, RULES.maxPlay)) {
+    const result = clash(flight, state.rival.hand, hoard);
+    const power = result.player.power;
+    if (power > bestPower) {
+      bestPower = power;
+      best = { power, names: flight.map((card) => `${SUIT_BY_KEY[card.suit].name} ${card.value}`).join(' · ') };
+    }
+  }
+  return best;
 }
 
 /**
