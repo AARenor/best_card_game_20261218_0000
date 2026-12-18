@@ -1,403 +1,350 @@
-// The table: every panel of a duel drawn from the state, in one place, so the still the judge sees
-// and the frames a player watches come from the same code. The order is back to front: the kiln
-// backdrop, the top bar, the rival's hand and its intent, both flights with their power, the wheel,
-// the life panel and its log, the hand, the combo key, and the floats over it all.
-import { CARDS, LAYOUT, PALETTE, RULES, SUITS, VIEW, flightSlotX, handSlotX } from './config.js';
-import { PHASE, NAMES, isSelected, rivalFlight } from './duel.js';
-import { cardBack, cardFace, emptySlot, heading, label, panel, roundRect, suitGlyph, wrapText } from './cards.js';
-import { comboKey } from './panels.js';
+// The table: the top bar with both ledgers, the Assessor's hand and case, the proof band that
+// carries the lead, your case and hand, the intent panel and the ink key. Everything is drawn into
+// the fixed 1280x800 stage from the duel's own state, so a still frame is the game as it plays.
 
-/** The kiln's glow and the table's grain: a still backdrop, drawn every frame. */
-export function drawBackdrop(ctx, time) {
-  const sky = ctx.createRadialGradient(VIEW.width * 0.5, VIEW.height * 0.42, 60, VIEW.width * 0.5, VIEW.height * 0.5, 820);
-  sky.addColorStop(0, '#3a1c0c');
-  sky.addColorStop(0.45, '#1e110a');
-  sky.addColorStop(1, '#0a0705');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+import { FONT, INK, LAYOUT, PALETTE, RULES } from './config.js';
+import { drawCard, drawDeck, drawSlot } from './card.js';
+import { arrow, bar, glyph, label, panel, roundRect, rule, spaced, vignette, wrap } from './draw.js';
+import { canPull, canStage, PHASE } from './duel.js';
+import { COMBOS, scoreCase } from './rules.js';
+import { readIntent } from './ai.js';
 
-  // The kiln mouth: a low glow behind the middle of the table, breathing slowly.
-  const glow = ctx.createRadialGradient(VIEW.width * 0.5, 330, 10, VIEW.width * 0.5, 330, 320);
-  glow.addColorStop(0, `rgba(255, 140, 60, ${0.18 + Math.sin(time * 1.7) * 0.03})`);
-  glow.addColorStop(1, 'rgba(255, 110, 40, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(280, 40, 720, 600);
+/** Draws the whole table for `state`, with `hover` the hand index under the mouse and `clock` the seconds since boot. */
+export function drawTable(ctx, state, hover, clock) {
+  const W = LAYOUT.hand.x * 2 + LAYOUT.hand.w;
+  const H = 800;
+  const shake = state.shake > 0 ? Math.sin(clock * 46) * state.shake * 7 : 0;
+  ctx.save();
+  ctx.translate(shake, 0);
 
-  // The glass table's edge: a wide, faint ellipse under the cards.
-  ctx.strokeStyle = 'rgba(233, 180, 90, 0.10)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.ellipse(VIEW.width / 2, 470, 520, 250, 0, 0, Math.PI * 2);
-  ctx.stroke();
+  drawFelt(ctx, W, H);
+  drawTopBar(ctx, state, clock);
+  drawRivalSide(ctx, state, clock);
+  drawProofBand(ctx, state, clock);
+  drawYourSide(ctx, state, clock);
+  drawHand(ctx, state, hover, clock);
+  drawLog(ctx, state);
+  drawIntent(ctx, state, clock);
+  drawKey(ctx, state);
+  drawFloats(ctx, state);
+  if (state.phase === PHASE.PULL) drawPullBeat(ctx, state, clock);
+  ctx.restore();
+}
 
-  // Embers drifting up, a slow field of specks; seeded by position only, so it never changes a frame.
-  ctx.fillStyle = 'rgba(255, 168, 90, 0.28)';
-  for (let index = 0; index < 42; index += 1) {
-    const base = index * 137.5;
-    const x = (base * 3.1) % VIEW.width;
-    const y = VIEW.height - ((base * 1.7 + time * (18 + (index % 5) * 9)) % VIEW.height);
-    const size = 1 + (index % 3) * 0.7;
+/** The table's ground: a deep felt with a warm pool of light behind the proof band. */
+function drawFelt(ctx, W, H) {
+  ctx.fillStyle = PALETTE.felt;
+  ctx.fillRect(0, 0, W, H);
+  const pool = ctx.createRadialGradient(W / 2, H * 0.46, 40, W / 2, H * 0.46, W * 0.62);
+  pool.addColorStop(0, '#1d2836');
+  pool.addColorStop(0.55, '#151d28');
+  pool.addColorStop(1, '#0c1017');
+  ctx.fillStyle = pool;
+  ctx.fillRect(0, 0, W, H);
+  // A faint ruled grid, as a ledger's page, kept far under the cards.
+  ctx.strokeStyle = 'rgba(120,150,180,0.045)';
+  ctx.lineWidth = 1;
+  for (let y = 76; y < H; y += 34) {
     ctx.beginPath();
-    ctx.arc(x, y, size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-/** The bar across the top: the game's name, the round, and the two life totals as numbers. */
-export function drawTopBar(ctx, state) {
-  const rect = LAYOUT.topBar;
-  ctx.fillStyle = 'rgba(10, 6, 4, 0.86)';
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.fillStyle = 'rgba(233, 180, 90, 0.34)';
-  ctx.fillRect(rect.x, rect.y + rect.h - 1, rect.w, 1);
-
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.gold;
-  ctx.font = '700 26px "DejaVu Sans", sans-serif';
-  ctx.letterSpacing = '6px';
-  ctx.fillText('CINDERGLASS', 26, 34);
-  ctx.letterSpacing = '2px';
-  ctx.fillStyle = PALETTE.textDim;
-  ctx.font = '600 11px "DejaVu Sans", sans-serif';
-  ctx.fillText('A DUEL AT THE KILN', 27, 53);
-  ctx.letterSpacing = '0px';
-
-  // The round, centred, with a pip for each round of the limit.
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = '700 15px "DejaVu Sans", sans-serif';
-  const roundText = state.phase === PHASE.OVER ? 'DUEL OVER' : `ROUND ${state.round} OF ${RULES.roundLimit}`;
-  ctx.fillText(roundText, VIEW.width / 2, 32);
-  const pips = RULES.roundLimit;
-  const startX = VIEW.width / 2 - (pips * 11) / 2;
-  for (let index = 0; index < pips; index += 1) {
-    const on = index < state.rounds;
-    ctx.beginPath();
-    ctx.arc(startX + index * 11 + 5, 48, 3.4, 0, Math.PI * 2);
-    ctx.fillStyle = on ? PALETTE.gold : 'rgba(246, 234, 210, 0.20)';
-    ctx.fill();
-  }
-
-  // Life totals, right: the player's first, the rival's beside it, both big.
-  const showLife = (x, name, life, align) => {
-    ctx.textAlign = align;
-    ctx.fillStyle = PALETTE.textDim;
-    ctx.font = '600 11px "DejaVu Sans", sans-serif';
-    ctx.letterSpacing = '1.6px';
-    ctx.fillText(name, x, 28);
-    ctx.letterSpacing = '0px';
-    ctx.fillStyle = life <= 6 ? '#ff6b4a' : PALETTE.text;
-    ctx.font = '700 30px "DejaVu Sans", sans-serif';
-    ctx.fillText(String(life), x, 60);
-  };
-  showLife(1060, 'YOU', state.player.life, 'right');
-  showLife(1250, NAMES.rival, state.rival.life, 'right');
-  ctx.fillStyle = 'rgba(233, 180, 90, 0.30)';
-  ctx.fillRect(1090, 16, 1, 44);
-}
-
-/** The rival's hand: face-down backs fanned with its count, and the deck beside it. */
-export function drawRivalHand(ctx, state) {
-  const rect = LAYOUT.rivalHand;
-  panel(ctx, rect);
-  heading(ctx, rect.x + 14, rect.y + 24, 'KILNMASTER HAND');
-  const count = state.rival.hand.length;
-  const left = rect.x + 16;
-  const top = rect.y + 38;
-  for (let index = 0; index < count; index += 1) {
-    cardBack(ctx, left + index * CARDS.rivalBack.step, top, CARDS.rivalBack.w, CARDS.rivalBack.h);
-  }
-  if (count === 0) label(ctx, left, top + 44, 'empty', { size: 12, colour: PALETTE.textDim });
-  label(ctx, rect.x + 14, rect.y + rect.h - 14, `${count} in hand · deck ${state.deck.length}`, { size: 11, colour: PALETTE.textDim });
-}
-
-/** A flight on the table: three sockets, the played cards, and the power total beside them. */
-export function drawFlight(ctx, state, side) {
-  const isPlayer = side === 'player';
-  const slots = isPlayer ? LAYOUT.playerSlots : LAYOUT.rivalSlots;
-  const powerRect = isPlayer ? LAYOUT.playerPower : LAYOUT.rivalPower;
-  const who = state[side];
-  const played = who.played;
-
-  heading(ctx, slots.x, slots.y - (isPlayer ? 3 : 10), isPlayer ? 'YOUR FLIGHT' : 'ITS FLIGHT', isPlayer ? PALETTE.gold : '#d98a6a');
-  for (let index = 0; index < RULES.maxPlay; index += 1) {
-    const x = flightSlotX(index);
-    if (index < played.length) {
-      cardFace(ctx, played[index], x, slots.y + 4, CARDS.flight.w, CARDS.flight.h, { scale: 0.86, glow: 8 });
-    } else {
-      emptySlot(ctx, x, slots.y + 4, CARDS.flight.w, CARDS.flight.h, index);
-    }
-  }
-
-  // The power total, with the parts it is made of, so the number is never unexplained.
-  panel(ctx, powerRect, { fill: 'rgba(24, 14, 9, 0.8)' });
-  heading(ctx, powerRect.x + 12, powerRect.y + 24, 'POWER');
-  const score = isPlayer ? state.livePlayerScore : state.liveRivalScore;
-  const shown = score && score.cards > 0 ? score : null;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = isPlayer ? PALETTE.text : '#f0cdb8';
-  ctx.font = '700 46px "DejaVu Sans", sans-serif';
-  ctx.fillText(String(shown ? shown.power : 0), powerRect.x + 12, powerRect.y + 76);
-  const parts = shown ? shown.parts : ['nothing flown yet'];
-  let cursor = powerRect.y + 98;
-  for (const part of parts.slice(0, 4)) {
-    label(ctx, powerRect.x + 12, cursor, part, { size: 10, colour: PALETTE.textDim });
-    cursor += 14;
-  }
-  if (isPlayer && state.phase === PHASE.SELECT && state.selected.length > 0) {
-    label(ctx, powerRect.x + 12, powerRect.y + powerRect.h - 10, 'PRESS ENTER', { size: 9.5, colour: PALETTE.gold });
-  }
-}
-
-/** The rival's intent: what it will fly, how many cards, and the sentence it says. */
-export function drawIntent(ctx, state) {
-  const rect = LAYOUT.intent;
-  panel(ctx, rect, { fill: 'rgba(40, 16, 10, 0.82)', edge: 'rgba(217, 138, 106, 0.45)' });
-  heading(ctx, rect.x + 12, rect.y + 24, 'ITS INTENT', '#e8a07a');
-
-  if (state.phase === PHASE.SELECT || state.phase === PHASE.REVEAL) {
-    const flight = rivalFlight(state);
-    const lead = flight.length > 0 ? flight.reduce((best, card) => (card.value > best.value ? card : best), flight[0]) : null;
-    label(ctx, rect.x + 12, rect.y + 56, `${flight.length} CARD${flight.length === 1 ? '' : 'S'}`, { size: 20, weight: 700, colour: PALETTE.text });
-    if (lead) {
-      const suit = SUITS.find((entry) => entry.id === lead.suit);
-      if (suit) suitGlyph(ctx, suit.id, rect.x + 118, rect.y + 50, 20, suit.colour);
-      label(ctx, rect.x + 134, rect.y + 56, lead.wild ? 'PRISM' : suit.name, { size: 13, weight: 700, colour: suit ? suit.colour : PALETTE.gold });
-    }
-    wrapText(ctx, rect.x + 12, rect.y + 82, state.intent ? state.intent.reason : '', rect.w - 24, { size: 11.5, colour: '#f0d2c0', lineHeight: 15 });
-  } else if (state.result) {
-    // Once the flights are face up, the panel stops promising and reports: what it led with, what
-    // you led with, and whether the wheel paid either side.
-    const result = state.result;
-    const rivalLead = result.rivalLead === null ? 'NO SUIT' : result.rivalLead.toUpperCase();
-    label(ctx, rect.x + 12, rect.y + 56, `${result.rival.power} POWER`, { size: 20, weight: 700, colour: '#f0cdb8' });
-    label(ctx, rect.x + 12, rect.y + 78, `IT LED ${rivalLead}`, { size: 11, weight: 700, colour: '#e8a07a' });
-    const youLead = result.playerLead === null ? 'NO SUIT' : result.playerLead.toUpperCase();
-    label(ctx, rect.x + 12, rect.y + 94, `YOU LED ${youLead}`, { size: 11, weight: 700, colour: PALETTE.gold });
-    const edge = result.player.edgeBonus > 0 ? 'The wheel paid you.' : result.rival.edgeBonus > 0 ? 'The wheel paid it.' : 'Neither lead paid.';
-    label(ctx, rect.x + 12, rect.y + 112, edge, { size: 10.5, colour: PALETTE.textDim });
-  }
-  // Its deck and discard, so the resource is visible.
-  label(ctx, rect.x + 12, rect.y + rect.h - 12, `DECK ${state.deck.length} · SPENT ${state.discard.length}`, { size: 9.5, colour: PALETTE.textDim });
-}
-
-/** The wheel: which suit answers which, and the four printed roles, as one picture. */
-export function drawWheel(ctx, state) {
-  const rect = LAYOUT.wheel;
-  panel(ctx, rect);
-  heading(ctx, rect.x + 12, rect.y + 22, 'THE WHEEL');
-  // The wheel itself, small, at the top left of the panel: four glyphs round a ring, +3 in the hub.
-  const cx = rect.x + 46;
-  const cy = rect.y + 72;
-  const radius = 26;
-  SUITS.forEach((suit, index) => {
-    const angle = (Math.PI / 2) * index - Math.PI / 2;
-    const x = cx + Math.cos(angle) * radius;
-    const y = cy + Math.sin(angle) * radius;
-    suitGlyph(ctx, suit.id, x, y, 18, suit.colour);
-    const nextAngle = angle + Math.PI / 2;
-    const nx = cx + Math.cos(nextAngle) * radius;
-    const ny = cy + Math.sin(nextAngle) * radius;
-    ctx.strokeStyle = 'rgba(233, 180, 90, 0.28)';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(x + (nx - x) * 0.32, y + (ny - y) * 0.32);
-    ctx.lineTo(nx + (x - nx) * 0.32, ny + (y - ny) * 0.32);
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(W, y + 0.5);
     ctx.stroke();
-  });
-  label(ctx, cx, cy + 4, '+3', { size: 13, weight: 700, colour: PALETTE.gold, align: 'center' });
-  label(ctx, cx, cy + 40, 'THE LEAD', { size: 8.5, colour: PALETTE.textDim, align: 'center' });
+  }
+  for (let x = 40; x < W; x += 34) {
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, H);
+    ctx.stroke();
+  }
+  vignette(ctx, W, H);
+}
 
-  // The roles, one line each, down the right of the wheel.
-  let cursor = rect.y + 44;
-  for (const suit of SUITS) {
-    suitGlyph(ctx, suit.id, rect.x + 110, cursor - 4, 12, suit.colour);
-    label(ctx, rect.x + 122, cursor, suit.name, { size: 10, weight: 700, colour: suit.colour });
-    label(ctx, rect.x + 122, cursor + 13, suit.role, { size: 9, colour: PALETTE.textDim });
-    cursor += 29;
+/** The top bar: the wordmark, the round, and both ledgers as a number and a bar. */
+function drawTopBar(ctx, state, clock) {
+  const { x, y, w, h } = LAYOUT.topBar;
+  ctx.fillStyle = 'rgba(9,12,18,0.92)';
+  ctx.fillRect(x, y, w, h);
+  rule(ctx, 0, h - 1, w, 'rgba(232,196,122,0.28)');
+
+  spaced(ctx, 'COUNTERPROOF', 26, 30, 19, PALETTE.ink, 'left', FONT.display, '700', 4);
+  label(ctx, 'a duel of ledgers', 26, 47, 11, PALETTE.dim, 'left', FONT.ui);
+
+  label(ctx, `ROUND ${state.round}`, 300, 26, 15, PALETTE.gold, 'left', FONT.mono, '700');
+  label(ctx, state.phase === PHASE.YOURS ? 'YOUR MOVE' : state.phase === PHASE.RIVAL ? 'THE ASSESSOR MOVES' : state.phase === PHASE.PULL ? 'THE PROOF IS READ' : 'THE LEDGER CLOSES', 300, 45, 11, PALETTE.muted, 'left', FONT.mono);
+
+  ledger(ctx, 560, 8, 320, 'YOU', state.you.life, PALETTE.you, state.moves > 0 && state.phase === PHASE.YOURS ? `${state.moves} moves` : '');
+  ledger(ctx, 900, 8, 340, 'THE ASSESSOR', state.rival.life, PALETTE.rival, '');
+}
+
+/** One ledger: a name, a big life number and a bar under it. */
+function ledger(ctx, x, y, w, name, life, colour, note) {
+  label(ctx, name, x, y + 18, 11, PALETTE.muted, 'left', FONT.ui, '700');
+  label(ctx, String(life), x + w, y + 30, 30, colour, 'right', FONT.display, '700');
+  bar(ctx, x, y + 36, w, 8, life / RULES.life, colour);
+  if (note !== '') label(ctx, note, x, y + 24, 11, PALETTE.gold, 'right', FONT.mono);
+}
+
+/** The Assessor's side: its hand face down, its deck, its case scored, and its intent. */
+function drawRivalSide(ctx, state, clock) {
+  const box = LAYOUT.rival;
+  panel(ctx, box.x, box.y, box.w, box.h, 'rgba(255,255,255,0.035)', 'rgba(224,160,160,0.18)');
+  spaced(ctx, 'THE ASSESSOR', box.x + 14, box.y + 22, 11, PALETTE.rival, 'left', FONT.ui, '700', 2);
+  label(ctx, `${state.rival.hand.length} in hand`, box.x + 14, box.y + 42, 12, PALETTE.muted, 'left', FONT.mono);
+
+  const cw = 42;
+  const ch = 58;
+  const fan = Math.min(state.rival.hand.length, 6);
+  for (let i = 0; i < fan; i += 1) {
+    const cx = box.x + 14 + i * 26;
+    const lift = Math.sin(clock * 1.4 + i * 0.7) * 1.5;
+    drawCard(ctx, state.rival.hand[i], cx, box.y + 58 - lift, cw, ch, { face: false });
+  }
+  drawDeck(ctx, box.x + box.w - 66, box.y + 62, cw, ch, state.rival.deck.length, INK.ochre);
+  if (state.rival.hand.length > 6) label(ctx, `+${state.rival.hand.length - 6}`, box.x + 170, box.y + 108, 12, PALETTE.muted, 'left', FONT.mono);
+
+  const box2 = LAYOUT.rivalCase;
+  const mine = scoreCase(state.rival.case);
+  const yours = scoreCase(state.you.case);
+  panel(ctx, box2.x, box2.y, box2.w, box2.h, 'rgba(224,160,160,0.05)', 'rgba(224,160,160,0.20)');
+  spaced(ctx, "THE ASSESSOR'S CASE", box2.x + 16, box2.y + 22, 11, PALETTE.rival, 'left', FONT.ui, '700', 2);
+  label(ctx, `WARD ${mine.ward}`, box2.x + box2.w - 16, box2.y + 22, 11, mine.ward > 0 ? '#7fd7a8' : PALETTE.dim, 'right', FONT.mono, '700');
+  drawCase(ctx, state.rival.case, box2.x + 16, box2.y + 34, false, clock, state);
+  caseTotal(ctx, box2.x + box2.w - 22, box2.y + box2.h - 20, mine, yours.total, 'right');
+}
+
+/** Your case, mirrored under the proof band. */
+function drawYourSide(ctx, state, clock) {
+  const box = LAYOUT.you;
+  panel(ctx, box.x, box.y, box.w, box.h, 'rgba(255,255,255,0.035)', 'rgba(127,215,196,0.18)');
+  spaced(ctx, 'YOUR LEDGER', box.x + 14, box.y + 22, 11, PALETTE.you, 'left', FONT.ui, '700', 2);
+  label(ctx, `${state.you.hand.length} in hand`, box.x + 14, box.y + 42, 12, PALETTE.muted, 'left', FONT.mono);
+  drawDeck(ctx, box.x + 14, box.y + 62, 42, 58, state.you.deck.length, INK.cinnabar);
+
+  const box2 = LAYOUT.yourCase;
+  const mine = scoreCase(state.you.case);
+  const theirs = scoreCase(state.rival.case);
+  panel(ctx, box2.x, box2.y, box2.w, box2.h, 'rgba(127,215,196,0.05)', 'rgba(127,215,196,0.20)');
+  spaced(ctx, 'YOUR CASE', box2.x + 16, box2.y + 22, 11, PALETTE.you, 'left', FONT.ui, '700', 2);
+  label(ctx, `WARD ${mine.ward}`, box2.x + box2.w - 16, box2.y + 22, 11, mine.ward > 0 ? '#7fd7a8' : PALETTE.dim, 'right', FONT.mono, '700');
+  drawCase(ctx, state.you.case, box2.x + 16, box2.y + 34, true, clock, state);
+  caseTotal(ctx, box2.x + box2.w - 22, box2.y + box2.h - 20, mine, theirs.total, 'right');
+}
+
+/** The four slots of a case, filled left to right, the next one ringed when it is yours to fill.
+ *  While a pull is being read, the case still shows the cards it was read against. */
+function drawCase(ctx, cards, x, y, mine, clock, state) {
+  const { w, h, gap } = LAYOUT.slot;
+  const beat = state.beat !== null && state.beat.kind === 'pull' ? state.beat : null;
+  const shown = beat !== null ? (mine ? beat.myCards : beat.theirCards) : cards;
+  for (let i = 0; i < RULES.caseMax; i += 1) {
+    const cx = x + i * (w + gap);
+    if (i < shown.length) {
+      drawCard(ctx, shown[i], cx, y, w, h, { scale: 1 });
+    } else {
+      const active = mine && i === shown.length && canStage(state);
+      drawSlot(ctx, cx, y, w, h, active);
+      if (active) {
+        label(ctx, 'STAGE', cx + w / 2, y + h / 2 + 4, 10, 'rgba(232,196,122,0.75)', 'center', FONT.mono, '700');
+      }
+    }
   }
 }
 
-/** The combo key: the printed table of what a flight's shape is worth. */
-export function drawComboKey(ctx, state) {
-  comboKey(ctx, LAYOUT.comboKey, state.liveCombo);
+/** A case's total, with its combinations named under it. */
+function caseTotal(ctx, x, y, score, other, align) {
+  label(ctx, String(score.total), x, y - 12, 40, PALETTE.paper, align, FONT.display, '700');
+  const combos = score.combos.map((combo) => combo.name).join(' · ');
+  if (combos !== '') label(ctx, combos, x, y + 6, 11, PALETTE.gold, align, FONT.mono, '700');
 }
 
-/** The player's life, its bar, its guard, and the Kilnmaster's life under it. */
-export function drawLifePanel(ctx, state) {
-  const rect = LAYOUT.life;
-  panel(ctx, rect);
-  heading(ctx, rect.x + 14, rect.y + 24, 'YOUR LANTERN');
-  ctx.textAlign = 'left';
-  ctx.fillStyle = state.player.life <= 6 ? '#ff6b4a' : PALETTE.text;
-  ctx.font = '700 42px "DejaVu Sans", sans-serif';
-  ctx.fillText(String(state.player.life), rect.x + 14, rect.y + 72);
-  label(ctx, rect.x + 62, rect.y + 72, `/ ${RULES.life} LIFE`, { size: 12, colour: PALETTE.textDim });
-  const guard = state.player.played.filter((card) => card.suit === 'salt').length * RULES.ward;
-  label(ctx, rect.x + rect.w - 14, rect.y + 72, guard > 0 ? `WARD ${guard}` : 'NO WARD', { size: 11, weight: 700, colour: guard > 0 ? '#5fc9e4' : PALETTE.textDim, align: 'right' });
-  const barY = rect.y + 88;
-  roundRect(ctx, rect.x + 14, barY, rect.w - 28, 12, 6);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
-  ctx.fill();
-  const share = Math.max(0, state.player.life / RULES.life);
-  roundRect(ctx, rect.x + 14, barY, Math.max(12, (rect.w - 28) * share), 12, 6);
-  ctx.fillStyle = state.player.life <= 6 ? '#d24a33' : '#e9b45a';
-  ctx.fill();
+/** The proof band: the lead, the damage a pull would deal, and the pull button. */
+function drawProofBand(ctx, state, clock) {
+  const box = LAYOUT.proof;
+  const mine = scoreCase(state.you.case);
+  const theirs = scoreCase(state.rival.case);
+  const lead = mine.total - theirs.total;
+  const damage = Math.min(Math.max(lead, 0), RULES.damageCap) - theirs.ward;
+  const hurt = Math.min(Math.max(-lead, 0), RULES.damageCap) - mine.ward;
+  panel(ctx, box.x, box.y, box.w, box.h, 'rgba(232,196,122,0.06)', 'rgba(232,196,122,0.28)', 12, 1.2);
 
-  // The Kilnmaster's life, so both totals are in one panel as well as in the top bar.
-  label(ctx, rect.x + 14, rect.y + 126, 'THE KILNMASTER', { size: 11, colour: PALETTE.textDim });
-  label(ctx, rect.x + rect.w - 14, rect.y + 126, `${state.rival.life} / ${RULES.life}`, { size: 14, weight: 700, colour: '#f0cdb8', align: 'right' });
-  const rivalBar = rect.y + 136;
-  roundRect(ctx, rect.x + 14, rivalBar, rect.w - 28, 8, 4);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
-  ctx.fill();
-  roundRect(ctx, rect.x + 14, rivalBar, Math.max(10, (rect.w - 28) * Math.max(0, state.rival.life / RULES.life)), 8, 4);
-  ctx.fillStyle = '#d9583c';
-  ctx.fill();
-}
+  spaced(ctx, 'THE PROOF', box.x + 24, box.y + 26, 11, PALETTE.gold, 'left', FONT.ui, '700', 3);
+  label(ctx, 'A pull deals the lead between the cases. Whoever leads, damages the other.', box.x + 24, box.y + 48, 12, PALETTE.muted, 'left', FONT.ui);
 
-/** The duel log, its own panel beside the hand so no line ever runs under a card. */
-export function drawLog(ctx, state) {
-  const rect = LAYOUT.log;
-  panel(ctx, rect);
-  heading(ctx, rect.x + 14, rect.y + 24, 'THE KILN REMEMBERS', PALETTE.goldDim, 12);
-  let cursor = rect.y + 48;
-  for (const entry of state.log.slice(0, 6)) {
-    const colour = entry.tone === 'player' ? '#ffd7b4' : entry.tone === 'rival' ? '#ff9b7a' : PALETTE.textDim;
-    cursor = wrapText(ctx, rect.x + 14, cursor, entry.text, rect.w - 28, { size: 11.5, colour, lineHeight: 15 });
+  const mid = box.x + box.w * 0.42;
+  label(ctx, lead >= 0 ? `LEAD +${lead}` : `LEAD ${lead}`, mid, box.y + 74, 42, lead > 0 ? PALETTE.you : lead < 0 ? PALETTE.rival : PALETTE.muted, 'center', FONT.display, '700');
+  arrow(ctx, mid + 130, box.y + 60, 46, lead > 0 ? PALETTE.you : PALETTE.rival);
+  const shown = Math.max(0, lead > 0 ? damage : hurt);
+  label(ctx, `${shown}`, mid + 210, box.y + 74, 46, shown > 0 ? PALETTE.hurt : PALETTE.muted, 'left', FONT.display, '700');
+  label(ctx, lead > 0 ? 'TO THE ASSESSOR' : lead < 0 ? 'TO YOU' : 'NO DAMAGE', mid + 130, box.y + 92, 10, PALETTE.muted, 'left', FONT.mono, '700');
+
+  // The pull button, live only on the player's move.
+  const bx = box.x + box.w - 250;
+  const by = box.y + 24;
+  const bw = 226;
+  const bh = 56;
+  const live = canPull(state);
+  roundRect(ctx, bx, by, bw, bh, 9);
+  ctx.fillStyle = live ? 'rgba(232,196,122,0.92)' : 'rgba(120,130,150,0.14)';
+  ctx.fill();
+  if (live) {
+    ctx.strokeStyle = 'rgba(255,240,200,0.8)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
+  label(ctx, 'PULL THE PROOF', bx + bw / 2, by + 30, 15, live ? '#221a08' : PALETTE.dim, 'center', FONT.ui, '700');
+  label(ctx, '[SPACE]', bx + bw / 2, by + 46, 10, live ? 'rgba(34,26,8,0.7)' : PALETTE.dim, 'center', FONT.mono, '700');
 }
 
-/** The player's hand: the big readable cards, picked ones lifted and glowing. */
-export function drawHand(ctx, state) {
-  const hand = state.player.hand;
-  const count = hand.length;
-  if (count === 0) {
-    label(ctx, LAYOUT.hand.x + LAYOUT.hand.w / 2, LAYOUT.hand.y + 60, 'Your hand is empty.', { size: 14, colour: PALETTE.textDim, align: 'center' });
-    return;
+/** The player's hand: big cards, lifted on hover or pick, with the key that stages them. */
+function drawHand(ctx, state, hover, clock) {
+  const box = LAYOUT.hand;
+  const { w, h } = LAYOUT.handCard;
+  const count = state.you.hand.length;
+  const gap = count > 5 ? 12 : 18;
+  const total = count * w + Math.max(0, count - 1) * gap;
+  const startX = box.x + (box.w - total) / 2;
+  spaced(ctx, 'YOUR HAND', box.x + 4, box.y + 16, 11, PALETTE.muted, 'left', FONT.ui, '700', 2);
+  label(ctx, 'click a card to stage it · SPACE pulls the proof · P passes', box.x + box.w, box.y + 16, 11, PALETTE.dim, 'right', FONT.mono);
+
+  for (let i = 0; i < count; i += 1) {
+    const card = state.you.hand[i];
+    const x = startX + i * (w + gap);
+    const isHover = hover === i;
+    const picked = state.pick === i;
+    const lift = (isHover || picked ? 16 : 0) + Math.sin(clock * 1.6 + i) * 1.2;
+    const playable = canStage(state);
+    drawCard(ctx, card, x, box.y + 26 - lift, w, h, {
+      lift,
+      scale: picked ? 1.03 : 1,
+      glow: isHover && playable,
+      dim: !playable && !isHover,
+    });
   }
-  hand.forEach((card, index) => {
-    const x = handSlotX(index, count);
-    const picked = isSelected(state, index);
-    const y = LAYOUT.hand.y + (picked ? -12 : 0);
-    cardFace(ctx, card, x, y, CARDS.hand.w, CARDS.hand.h, { scale: 1, picked, glow: picked ? 22 : 0 });
-    // The key that picks it, printed on a small tab under the card.
-    ctx.fillStyle = picked ? PALETTE.gold : 'rgba(0, 0, 0, 0.5)';
-    roundRect(ctx, x + CARDS.hand.w / 2 - 10, y + CARDS.hand.h + 2, 20, 16, 4);
-    ctx.fill();
-    ctx.fillStyle = picked ? '#1a1008' : PALETTE.textDim;
-    ctx.font = '700 10px "DejaVu Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(index + 1), x + CARDS.hand.w / 2, y + CARDS.hand.h + 10);
-  });
+  if (count === 0) label(ctx, 'your hand is empty: pull the proof', box.x + box.w / 2, box.y + 100, 14, PALETTE.dim, 'center', FONT.ui);
 }
 
-/** The verdict strip between the two flights: what the last clash did, in one line. */
-export function drawBanner(ctx, state) {
-  const rect = LAYOUT.banner;
-  if (!state.banner) {
-    label(ctx, rect.x + rect.w / 2, rect.y + 26, 'FLY UP TO THREE CARDS — THE HIGHER POWER TAKES THE DIFFERENCE', { size: 11, colour: 'rgba(185, 164, 136, 0.7)', align: 'center' });
-    return;
-  }
-  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
-  ctx.fillStyle = state.result && state.result.winner === 'player' ? 'rgba(233, 180, 90, 0.20)' : 'rgba(217, 88, 60, 0.20)';
-  ctx.fill();
-  ctx.strokeStyle = state.result && state.result.winner === 'player' ? 'rgba(233, 180, 90, 0.6)' : 'rgba(217, 88, 60, 0.6)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  label(ctx, rect.x + rect.w / 2, rect.y + 23, state.banner, {
-    size: 14,
-    weight: 700,
-    colour: PALETTE.text,
-    align: 'center',
-  });
+/** The last four lines of the duel's log. */
+function drawLog(ctx, state) {
+  const box = LAYOUT.log;
+  ctx.fillStyle = 'rgba(9,12,18,0.9)';
+  ctx.fillRect(0, box.y, 1280, box.h);
+  rule(ctx, 0, box.y, 1280, 'rgba(232,196,122,0.2)');
+  const last = state.log[state.log.length - 1] ?? '';
+  label(ctx, last, 24, box.y + 26, 12, PALETTE.text, 'left', FONT.mono);
+  const before = state.log[state.log.length - 2] ?? '';
+  if (before !== '') label(ctx, before, 700, box.y + 26, 11, PALETTE.dim, 'left', FONT.mono);
 }
 
-/** The bottom bar: the controls, the picked flight and the prompt for what to do next. */
-export function drawBottomBar(ctx, state) {
-  const rect = LAYOUT.bottomBar;
-  ctx.fillStyle = 'rgba(10, 6, 4, 0.9)';
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.fillStyle = 'rgba(233, 180, 90, 0.28)';
-  ctx.fillRect(rect.x, rect.y, rect.w, 1);
+/** The intent panel: what the Assessor means to do, and how to spoil it. */
+function drawIntent(ctx, state, clock) {
+  const box = LAYOUT.intent;
+  const intent = readIntent(state);
+  const mine = scoreCase(state.you.case);
+  const theirs = scoreCase(state.rival.case);
+  panel(ctx, box.x, box.y, box.w, box.h, 'rgba(224,160,160,0.06)', 'rgba(224,160,160,0.3)', 12, 1.2);
+  spaced(ctx, 'THE ASSESSOR INTENDS', box.x + 16, box.y + 24, 11, PALETTE.rival, 'left', FONT.ui, '700', 2);
 
-  let prompt;
-  let tone = PALETTE.text;
-  if (state.phase === PHASE.SELECT) {
-    const picked = state.selected.length;
-    prompt = picked === 0
-      ? 'CLICK A CARD OR PRESS 1-5 — ENTER HOLDS AND DRAWS ONE'
-      : `${picked} CARD${picked === 1 ? '' : 'S'} PICKED — ENTER FLIES THEM · ESC CLEARS`;
-    tone = picked === 0 ? PALETTE.textDim : PALETTE.gold;
-  } else if (state.phase === PHASE.REVEAL) {
-    prompt = 'THE KILNMASTER TURNS ITS FLIGHT OVER, ONE CARD AT A TIME';
-    tone = '#e8a07a';
-  } else if (state.phase === PHASE.CLASH || state.phase === PHASE.BETWEEN) {
-    prompt = state.banner ?? '';
-    tone = PALETTE.gold;
+  if (intent.kind === 'pull') {
+    label(ctx, 'TO PULL', box.x + 16, box.y + 58, 24, PALETTE.rival, 'left', FONT.display, '700');
+    label(ctx, `at a lead of ${intent.need}`, box.x + 16, box.y + 78, 13, PALETTE.text, 'left', FONT.ui);
+    const spoil = theirs.total - mine.total + 1;
+    wrap(ctx, `Overtake its case by ${Math.max(1, spoil)} and its pull deals nothing: it needs a lead of ${intent.need}.`, box.x + 16, box.y + 104, box.w - 32, 12, PALETTE.muted, FONT.ui, '400', 17);
   } else {
-    prompt = 'PRESS ENTER TO DUEL AGAIN';
-    tone = PALETTE.gold;
+    const card = intent.card;
+    label(ctx, 'TO STAGE', box.x + 16, box.y + 58, 24, PALETTE.rival, 'left', FONT.display, '700');
+    const ink = INK[card.ink];
+    glyph(ctx, ink.glyph, box.x + 32, box.y + 86, 11, ink.colour);
+    label(ctx, `${card.value} of ${ink.name}`, box.x + 50, box.y + 91, 14, PALETTE.text, 'left', FONT.ui, '700');
+    wrap(ctx, `It is ${intent.lead >= 0 ? '+' : ''}${intent.lead} now and wants ${intent.need}. Its ${ink.role.toLowerCase()} role: ${ink.note}.`, box.x + 16, box.y + 118, box.w - 32, 12, PALETTE.muted, FONT.ui, '400', 17);
   }
-  ctx.textAlign = 'left';
-  ctx.font = '700 12px "DejaVu Sans", sans-serif';
-  ctx.fillStyle = tone;
-  ctx.letterSpacing = '1.4px';
-  ctx.fillText(prompt, 26, rect.y + 27);
-  ctx.letterSpacing = '0px';
 
-  // The picked flight's worth, at the right, so the decision has a number while it is made.
-  if (state.phase === PHASE.SELECT && state.selected.length > 0) {
-    const live = state.livePlayerScore;
-    label(ctx, VIEW.width - 26, rect.y + 20, `THIS FLIGHT: ${live ? live.power : 0} POWER`, { size: 12, weight: 700, colour: PALETTE.gold, align: 'right' });
-    label(ctx, VIEW.width - 26, rect.y + 35, state.liveCombo ? state.liveCombo.summary : '', { size: 9.5, colour: PALETTE.textDim, align: 'right' });
-  } else {
-    label(ctx, VIEW.width - 26, rect.y + 27, 'CLICK CARD · ENTER FLY · ESC CLEAR · R RESTART', { size: 10.5, colour: PALETTE.textDim, align: 'right' });
-  }
+  // Its case, its ward and its hand, restated small: the read in one place.
+  label(ctx, `ITS CASE ${theirs.total}  ·  WARD ${theirs.ward}  ·  HAND ${state.rival.hand.length}`, box.x + 16, box.y + box.h - 14, 11, PALETTE.dim, 'left', FONT.mono, '700');
 }
 
-/** The floating numbers: damage, power, wards, rising and fading over the table. */
-export function drawFloats(ctx, state) {
+/** The ink key: each ink's shape, name and role, printed so the depth is visible in a still. */
+function drawKey(ctx, state) {
+  const box = LAYOUT.key;
+  panel(ctx, box.x, box.y, box.w, box.h, 'rgba(255,255,255,0.03)', 'rgba(255,255,255,0.10)', 12);
+  spaced(ctx, 'THE FOUR INKS', box.x + 16, box.y + 22, 11, PALETTE.gold, 'left', FONT.ui, '700', 2);
+  const rows = [
+    ['cinnabar', 'VEIN', '+1 a Cinnabar'],
+    ['viridian', 'BULWARK', 'ward 2 a card'],
+    ['ultramarine', 'GLOSS', 'draw a card'],
+    ['ochre', 'SEAL', '+2 the highest'],
+  ];  rows.forEach((row, index) => {
+    const y = box.y + 48 + index * 30;
+    const ink = INK[row[0]];
+    glyph(ctx, ink.glyph, box.x + 28, y - 5, 10, ink.colour);
+    label(ctx, row[1], box.x + 48, y, 12, ink.pale, 'left', FONT.ui, '700');
+    label(ctx, row[2], box.x + 48, y + 13, 11, PALETTE.muted, 'left', FONT.ui);
+  });
+  label(ctx, `PAIR +${COMBOS[0].bonus} · RUN +${COMBOS[1].bonus} · BOND +${COMBOS[2].bonus}`, box.x + 16, box.y + box.h - 12, 11, PALETTE.gold, 'left', FONT.mono, '700');
+}
+
+/** Damage numbers and HELD marks, drifting up and fading. */
+function drawFloats(ctx, state) {
   for (const float of state.floats) {
-    const t = float.age / float.life;
-    const rise = 26 * t;
+    const box = float.who === 'you' ? LAYOUT.you : LAYOUT.rival;
+    const t = float.clock / 1.8;
+    const rise = t * 34;
     const alpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `700 ${float.size}px "DejaVu Sans", sans-serif`;
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(10, 6, 4, 0.86)';
-    ctx.strokeText(float.text, float.x, float.y - rise);
-    ctx.fillStyle = float.colour;
-    ctx.fillText(float.text, float.x, float.y - rise);
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    const colour = float.kind === 'held' ? PALETTE.muted : PALETTE.hurt;
+    label(ctx, float.text, box.x + box.w - 40, box.y + 60 - rise, float.kind === 'held' ? 22 : 40, colour, 'right', FONT.display, '700');
     ctx.restore();
   }
 }
 
-/** The whole table for one frame: everything above, in order, with the clash's shake applied. */
-export function drawTable(ctx, state, time) {
+/** The moment of a pull: a wash of colour over the table, a banner over the proof band with the
+ *  lead, the ward and the number it deals, and a heavy damage number beside the ledger it hits. The
+ *  table itself stays visible, so the still reads as the game at the instant the proof is read. */
+function drawPullBeat(ctx, state, clock) {
+  const beat = state.beat;
+  if (beat === null) return;
+  const t = Math.min(1, beat.clock / 0.24);
   ctx.save();
-  if (state.shake > 0) {
-    const power = state.shake * 12;
-    ctx.translate(Math.sin(time * 90) * power, Math.cos(time * 70) * power * 0.6);
-  }
-  drawBackdrop(ctx, time);
-  drawTopBar(ctx, state);
-  drawRivalHand(ctx, state);
-  drawFlight(ctx, state, 'rival');
-  drawIntent(ctx, state);
-  drawBanner(ctx, state);
-  drawFlight(ctx, state, 'player');
-  drawWheel(ctx, state);
-  drawLifePanel(ctx, state);
-  drawLog(ctx, state);
-  drawComboKey(ctx, state);
-  drawHand(ctx, state);
-  drawBottomBar(ctx, state);
-  drawFloats(ctx, state);
+  ctx.globalAlpha = 0.2 * t;
+  ctx.fillStyle = beat.damage > 0 ? (beat.by === 'you' ? '#7fd7c4' : '#e8542f') : beat.against > 0 ? '#e8542f' : '#8d97a8';
+  ctx.fillRect(0, 58, 1280, 690);
   ctx.restore();
+
+  const box = LAYOUT.proof;
+  const cx = box.x + box.w / 2;
+  const rise = t * 5;
+  ctx.save();
+  ctx.globalAlpha = t;
+
+  panel(ctx, box.x + 6, box.y + 4 - rise, box.w - 12, box.h - 8, 'rgba(8,11,17,0.9)', 'rgba(232,196,122,0.6)', 12, 1.6);
+  spaced(ctx, beat.by === 'rival' ? 'THE ASSESSOR READS THE PROOF' : 'YOU READ THE PROOF', box.x + 26, box.y + 28 - rise, 12, PALETTE.gold, 'left', FONT.ui, '700', 4);
+
+  label(ctx, String(beat.mine.total), box.x + 26, box.y + 82 - rise, 44, PALETTE.paper, 'left', FONT.display, '700');
+  label(ctx, beat.by === 'you' ? 'YOUR CASE' : 'ITS CASE', box.x + 26, box.y + 98 - rise, 10, PALETTE.you, 'left', FONT.mono, '700');
+  label(ctx, String(beat.theirs.total), box.x + 300, box.y + 82 - rise, 44, PALETTE.paper, 'left', FONT.display, '700');
+  label(ctx, beat.by === 'you' ? 'ITS CASE' : 'YOUR CASE', box.x + 300, box.y + 98 - rise, 10, PALETTE.rival, 'left', FONT.mono, '700');
+
+  label(ctx, `LEAD ${beat.lead >= 0 ? '+' : ''}${beat.lead}`, cx - 40, box.y + 46 - rise, 15, PALETTE.muted, 'center', FONT.mono, '700');
+  label(ctx, `WARD ${beat.theirs.ward}`, cx - 40, box.y + 66 - rise, 12, PALETTE.dim, 'center', FONT.mono, '700');
+  arrow(ctx, cx + 6, box.y + 54 - rise, 40, PALETTE.gold);
+
+  const big = beat.damage > 0 ? beat.damage : beat.against > 0 ? beat.against : 0;
+  const who = beat.damage > 0
+    ? (beat.by === 'you' ? 'TO THE ASSESSOR' : 'TO YOU')
+    : beat.against > 0
+      ? (beat.by === 'you' ? 'TO YOU' : 'TO THE ASSESSOR')
+      : 'HELD: NO DAMAGE';
+  label(ctx, big > 0 ? String(big) : '0', cx + 60, box.y + 84 - rise, 54, big > 0 ? PALETTE.hurt : PALETTE.muted, 'left', FONT.display, '700');
+  label(ctx, who, cx + 128, box.y + 82 - rise, 11, PALETTE.muted, 'left', FONT.mono, '700');
+  ctx.restore();
+
+  // The damage lands beside the ledger it hits, big enough to read at thumbnail size.
+  if (big > 0) {
+    const target = (beat.damage > 0 ? 'rival' : 'you');
+    const side = target === 'you' ? LAYOUT.you : LAYOUT.rival;
+    ctx.save();
+    ctx.globalAlpha = t;
+    label(ctx, `-${big}`, side.x + side.w - 20, side.y + 70 - rise, 56, PALETTE.hurt, 'right', FONT.display, '700');
+    ctx.restore();
+  }
 }

@@ -1,8 +1,8 @@
-// A small seeded generator (mulberry32), so ?seed=N replays a whole duel: the same deck order, the
-// same rival flights, the same damage numbers, frame for frame, in the shots and in play.
+// One seeded random source for the whole duel. Every shuffle and every choice the Assessor makes
+// draws from here, so ?seed=7 always deals the same cards and a screenshot can be replayed exactly.
 
-/** Returns a function giving the next float in [0, 1) from a 32-bit integer seed. */
-export function createRandom(seed) {
+/** mulberry32: 32 bits of state, good enough for a card table and the same on every browser. */
+export function makeRandom(seed) {
   let state = (seed >>> 0) || 0x9e3779b9;
   return function next() {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -13,15 +13,10 @@ export function createRandom(seed) {
   };
 }
 
-/** An integer in [low, high], both ends included. */
-export function between(random, low, high) {
-  return low + Math.floor(random() * (high - low + 1));
-}
-
-/** Fisher-Yates in place, driven by `random`. */
-export function shuffle(random, items) {
+/** Fisher-Yates in place, driven by `next`, and returns the same array. */
+export function shuffle(items, next) {
   for (let i = items.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
+    const j = Math.floor(next() * (i + 1));
     const swap = items[i];
     items[i] = items[j];
     items[j] = swap;
@@ -29,7 +24,7 @@ export function shuffle(random, items) {
   return items;
 }
 
-/** Picks one item from a list with equal chance. */
-export function pick(random, items) {
-  return items[Math.floor(random() * items.length)];
+/** An integer in [low, high], both ends included. */
+export function pick(low, high, next) {
+  return low + Math.floor(next() * (high - low + 1));
 }

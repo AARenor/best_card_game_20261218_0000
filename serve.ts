@@ -1,19 +1,16 @@
-// A tiny static server for game/ (Node 22, standard library only), so CINDERGLASS can be played
-// locally with no build step: `node serve.ts` serves game/ on http://localhost:8080. It sends the
-// MIME types a browser game needs, refuses any path outside game/, and does nothing else.
+// A plain static server for the game, standard library only: `node serve.ts` serves game/ at
+// http://localhost:8080 and opens it, so the duel can be played in a desktop browser before it is
+// handed in. It sends the file under game/ the path names and nothing else.
 
-import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const args = process.argv.slice(2);
-const portIndex = args.indexOf('--port');
-const requested = portIndex === -1 ? 8080 : Number(args[portIndex + 1]);
-const port = Number.isInteger(requested) && requested > 0 && requested < 65536 ? requested : 8080;
+const root = resolve(fileURLToPath(new URL('./game/', import.meta.url)));
+const port = Number(process.env.PORT ?? '8080');
 
-const MIME: Record<string, string> = {
+const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -21,21 +18,23 @@ const MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
 };
 
-createServer((request, response) => {
+const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost');
-  const path = normalize(decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
-  const file = resolve(join(root, path));
-  if (!file.startsWith(root + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+  let path = decodeURIComponent(url.pathname);
+  if (path === '/' || path === '') path = '/index.html';
+  const file = normalize(join(root, path));
+  if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
     response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     response.end('not found');
     return;
   }
-  response.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+  response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
   createReadStream(file).pipe(response);
-}).listen(port, () => {
-  console.log(`CINDERGLASS on http://localhost:${port} — Ctrl-C to stop`);
+});
+
+server.listen(port, () => {
+  console.log(`Counterproof is served at http://localhost:${port} (game/ under ${root})`);
 });

@@ -1,196 +1,138 @@
-// Boot and the one loop. The canvas is a fixed 1280x800 table scaled to fit the window; the duel
-// advances in fixed 1/60 s steps and the table is painted from the state every frame.
-//
-// ?seed=N fixes the deal and the Kilnmaster's choices, so a duel is reproducible.
-// ?shot=start|play|clash|win|end stages that scene instead of running the loop, paints it, and sets
-// window.__shotReady, which is what the screenshot script waits for.
-import { LAYOUT, PALETTE, STEP, VIEW, inside } from './config.js';
-import { PHASE, advance, clearSelection, commitFlight, createDuel, pushLog, selectedCards, spokenLine, toggleCard } from './duel.js';
+// Boot: reads ?shot and ?seed, sizes the canvas to the window at the 1280x800 table's aspect,
+// runs the fixed-step loop, and draws the screen the duel is in. With a shot query it draws one
+// staged frame and stops, so a screenshot is the same picture every time.
+
+import { BEST_KEY, STEP, VIEW } from './config.js';
+import { shuffledDeck } from './deck.js';
+import { advance, closingCase, createDuel, dealDuel, PHASE } from './duel.js';
 import { bindInput } from './input.js';
-import { readTable } from './preview.js';
+import { drawDefeat, drawTitle, drawVictory } from './screens.js';
 import { drawTable } from './table.js';
-import { drawDefeat, drawPause, drawTitle, drawVictory } from './screens.js';
 import { stageShot } from './shots.js';
 
-const canvas = document.getElementById('game');
+const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const status = document.getElementById('status');
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const seed = Number(params.get('seed') ?? '1') || 1;
 
-/** Fits the fixed table into the window, keeping its 16:10 shape and centring it. */
-function fitCanvas() {
+let duel = null;
+let screen = 'title';
+let clock = 0;
+let hover = -1;
+let best = readBest();
+
+/** Fits the canvas to the window at the table's aspect, drawing in table pixels. */
+function fit() {
   const scale = Math.min(window.innerWidth / VIEW.width, window.innerHeight / VIEW.height);
-  canvas.style.width = `${Math.round(VIEW.width * scale)}px`;
-  canvas.style.height = `${Math.round(VIEW.height * scale)}px`;
-}
-window.addEventListener('resize', fitCanvas);
-fitCanvas();
-
-const app = {
-  screen: 'title',
-  state: null,
-  seed,
-  time: 0,
-  hover: -1,
-  wins: 0,
-  paused: false,
-};
-
-/** Announces a line to a screen reader, and nothing else. */
-function say(text) {
-  if (status) status.textContent = text;
+  const w = Math.round(VIEW.width * scale);
+  const h = Math.round(VIEW.height * scale);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  canvas.style.left = `${Math.round((window.innerWidth - w) / 2)}px`;
+  canvas.style.top = `${Math.round((window.innerHeight - h) / 2)}px`;
 }
 
-/** Paints the whole table for the current state and screen. */
-function paint() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  // A small read-only mirror of the screen for tooling and for anyone poking at the page: it never
-  // feeds back into the game.
-  window.__cinderglass = { screen: app.screen, phase: app.state?.phase ?? null, winner: app.state?.winner ?? null };
-  if (app.screen === 'title' || app.state === null) {
-    drawTitle(ctx, app.time, app.wins);
-    return;
-  }
-  const state = app.state;
-  readTable(state);
-  if (app.screen === 'victory') {
-    drawVictory(ctx, state, app.time);
-    return;
-  }
-  if (app.screen === 'defeat') {
-    drawDefeat(ctx, state, app.time);
-    return;
-  }
-  drawTable(ctx, state, app.time);
-  if (app.paused) drawPause(ctx, state);
+/** A fresh duel for the next seed in the sequence: the table always deals a new one. */
+function openDuel() {
+  const nextSeed = ((duel?.seed ?? seed) * 7 + 13) >>> 0 || 1;
+  duel = createDuel(nextSeed);
+  dealDuel(duel, shuffledDeck(nextSeed));
+  duel.titleFan = shuffledDeck(nextSeed + 1).slice(0, 5);
+  screen = 'table';
+  hover = -1;
+  announce(`Round 1. The Assessor moves first: watch what it stages, then answer.`);
 }
 
-/** Starts a fresh duel on the table. */
-function startDuel() {
-  app.state = createDuel(Math.floor(Math.random() * 4294967296));
-  app.screen = 'table';
-  app.paused = false;
-  app.time = 0;
-  say(spokenLine(app.state));
-}
-
-/** The title's Enter, and the end screens' Enter. */
-function confirm() {
-  if (app.screen === 'title' || app.screen === 'victory' || app.screen === 'defeat') {
-    startDuel();
-    return;
-  }
-  if (app.state === null) return;
-  if (app.state.phase === PHASE.SELECT) {
-    const cards = selectedCards(app.state);
-    commitFlight(app.state);
-    say(cards.length === 0 ? 'You hold and draw one.' : `You fly ${cards.length} cards.`);
-    return;
-  }
-  if (app.state.phase === PHASE.OVER) {
-    if (app.state.winner === 'player') app.screen = 'victory';
-    else if (app.state.winner === 'rival') app.screen = 'defeat';
-    else startDuel();
+/** The best duel's margin, kept in this browser only. */
+function readBest() {
+  try {
+    return Number(window.localStorage.getItem(BEST_KEY) ?? '0') || 0;
+  } catch {
+    return 0;
   }
 }
 
-app.pickByKey = (index) => {
-  if (app.screen !== 'table' || app.state === null || app.paused) return;
-  if (app.state.phase !== PHASE.SELECT) return;
-  if (index >= app.state.player.hand.length) return;
-  toggleCard(app.state, index);
-  const picked = selectedCards(app.state);
-  say(picked.length === 0 ? 'Nothing picked.' : `${picked.length} cards picked.`);
-};
-
-app.clear = () => {
-  if (app.state === null) return;
-  if (app.state.phase === PHASE.SELECT) clearSelection(app.state);
-};
-
-app.confirm = () => {
-  if (app.paused) return;
-  confirm();
-};
-
-app.restart = () => {
-  startDuel();
-};
-
-app.toTitle = () => {
-  app.screen = 'title';
-  app.state = null;
-};
-
-app.togglePause = () => {
-  if (app.screen !== 'table') return;
-  app.paused = !app.paused;
-};
-
-app.hover = (slot) => {
-  app.hover = slot;
-};
-
-/** A click off the hand flies the picked cards; on a quiet table it does nothing. */
-app.clickTable = (x, y) => {
-  if (app.screen !== 'table' || app.state === null || app.paused) return;
-  if (app.state.phase === PHASE.SELECT && selectedCards(app.state).length > 0) {
-    // A click on the table, or on the power panel, flies the flight: the whole table is the button.
-    const panel = LAYOUT.playerPower;
-    const anywhere = !inside(LAYOUT.hand, x, y);
-    if (anywhere || inside(panel, x, y)) commitFlight(app.state);
-    return;
+function writeBest(value) {
+  try {
+    window.localStorage.setItem(BEST_KEY, String(value));
+  } catch {
+    // A browser with storage off still plays; the best is simply not kept.
   }
-  if (app.state.phase === PHASE.OVER) confirm();
-};
+}
 
-bindInput(app, canvas);
+function announce(line) {
+  status.textContent = line;
+}
 
-// The staged scenes: one paint, then the flag the screenshot script waits on.
-if (shot !== null) {
-  const staged = stageShot(shot, seed);
-  app.screen = staged.screen;
-  app.state = staged.state;
-  app.time = shot === 'start' ? 1.4 : 2.2;
-  if (app.state) readTable(app.state);
-  paint();
-  paint();
-  window.__shotReady = true;
-} else {
-  let last = performance.now();
-  let accumulator = 0;
-  const frame = (now) => {
-    const delta = Math.min(0.25, (now - last) / 1000);
-    last = now;
-    app.time += delta;
-    if (app.screen === 'table' && app.state !== null && !app.paused) {
-      accumulator += delta;
-      let guard = 0;
-      while (accumulator >= STEP && guard < 8) {
-        const before = app.state.phase;
-        advance(app.state, STEP);
-        accumulator -= STEP;
-        guard += 1;
-        if (before !== PHASE.SELECT && app.state.phase === PHASE.SELECT) say(spokenLine(app.state));
-        if (before !== PHASE.OVER && app.state.phase === PHASE.OVER) say(spokenLine(app.state));
+/** One frame: advance the duel while the table is up, then draw the screen it is in. */
+function frame() {
+  if (screen === 'table' && duel !== null) {
+    advance(duel, STEP);
+    if (duel.phase === PHASE.OVER) {
+      screen = 'over';
+      const margin = duel.you.life - duel.rival.life;
+      if (duel.winner === 'you' && margin > best) {
+        best = margin;
+        writeBest(best);
       }
-      if (app.state.phase === PHASE.OVER && app.screen === 'table') {
-        // Let the last numbers fade before the ending takes the table.
-        if (app.state.timer > 1.5) {
-          app.screen = app.state.winner === 'player' ? 'victory' : app.state.winner === 'rival' ? 'defeat' : 'title';
-          if (app.screen === 'victory') app.wins += 1;
-        }
-      }
+      duel.winCase = closingCase(duel);
+      duel.lesson = duel.winner === 'you'
+        ? 'You read its intent, overtook its case and pulled when its ward could not answer.'
+        : 'It staged a Bulwark under its lead and pulled before your case could answer.';
+      announce(duel.winner === 'you' ? 'You win. Press Enter for another duel.' : 'You lose. Press Enter for another duel.');
     }
-    paint();
-    requestAnimationFrame(frame);
-  };
+  }
+  clock += STEP;
+  ctx.clearRect(0, 0, VIEW.width, VIEW.height);
+  if (screen === 'title' || duel === null) drawTitle(ctx, duel ?? { titleFan: [] }, clock, best);
+  else if (screen === 'over') {
+    if (duel.winner === 'you') drawVictory(ctx, duel, clock);
+    else drawDefeat(ctx, duel, clock);
+  } else drawTable(ctx, duel, hover, clock);
   requestAnimationFrame(frame);
 }
 
-/** A hint of the palette on the body, so the letterbox is the table's own dark, never white. */
-document.body.style.background = PALETTE.night;
+/** A staged frame: one draw, no loop, so ?shot=... is a fixed picture. */
+function renderShot() {
+  const staged = stageShot(shot === 'start' ? 'start' : shot === 'end' ? 'end' : 'play', seed);
+  duel = staged.state;
+  clock = staged.clock;
+  if (staged.screen === 'title') {
+    drawTitle(ctx, duel, clock, 0);
+    return;
+  }
+  if (staged.screen === 'over') {
+    if (duel.winner === 'you') drawVictory(ctx, duel, clock);
+    else drawDefeat(ctx, duel, clock);
+    return;
+  }
+  drawTable(ctx, duel, -1, clock);
+}
+
+fit();
+window.addEventListener('resize', fit);
+
+if (shot !== null) {
+  renderShot();
+  window.addEventListener('resize', renderShot);
+} else {
+  bindInput(canvas, {
+    start: openDuel,
+    state: () => (screen === 'table' || screen === 'over' ? duel : null),
+    hover: (index) => {
+      hover = index;
+    },
+    announce,
+  });
+  // The title shows a dealt duel's fan behind the wordmark before anything is played.
+  const first = createDuel(seed);
+  dealDuel(first, shuffledDeck(seed));
+  first.titleFan = shuffledDeck(seed + 1).slice(0, 5);
+  duel = first;
+  screen = 'title';
+  announce('Counterproof. Press Enter to open the ledger.');
+  requestAnimationFrame(frame);
+}
