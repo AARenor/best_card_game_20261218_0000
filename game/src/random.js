@@ -1,4 +1,4 @@
-// One seeded random source for the whole duel. Every shuffle and every choice the Assessor makes
+// One seeded random source for the whole duel. Every shuffle and every choice the Keeper makes
 // draws from here, so ?seed=7 always deals the same cards and a screenshot can be replayed exactly.
 
 /** mulberry32: 32 bits of state, good enough for a card table and the same on every browser. */

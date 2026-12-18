@@ -1,212 +1,154 @@
-// The three screens around a duel: the title, the victory and the defeat. Each one is drawn into
-// the same 1280x800 stage as the table, so the contact sheet shows one game and not three styles.
+// The three screens around the table: the title over a fan of dealt cards, the victory with the
+// Keeper's root broken, and the defeat with yours. Each one carries the same wordmark and a total,
+// so a single frame says what the game is and how it ended, even in a thumbnail.
 
-import { FONT, INK, INKS, LAYOUT, PALETTE, RULES } from './config.js';
+import { CORDS, FONT, PALETTE, RULES } from './config.js';
 import { drawCard } from './card.js';
-import { bar, glyph, label, panel, rule, spaced, wrap } from './draw.js';
-import { drawTable } from './table.js';
+import { glyph, label, panel, shade, spaced, wrap } from './draw.js';
 
-/** The title: wordmark and rules on the left, a fanned hand of four inks on the right. */
-export function drawTitle(ctx, state, clock, best) {
-  drawBackdrop(ctx);
-  const fan = state.titleFan ?? [];
+/** The wordmark, drawn at `y` and centred on `cx`, at `size` pixels. */
+export function wordmark(ctx, cx, y, size) {
+  ctx.font = `700 ${size}px ${FONT.display}`;
+  const a = 'BRAMBLE';
+  const b = ' & BELL';
+  const wa = ctx.measureText(a).width;
+  const wb = ctx.measureText(b).width;
+  const left = cx - (wa + wb) / 2;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = PALETTE.paper;
+  ctx.fillText(a, left, y);
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText(b, left + wa, y);
+}
 
-  // A wide plate behind the wordmark so it reads over the table's grid.
-  const glow = ctx.createRadialGradient(430, 300, 40, 430, 300, 460);
-  glow.addColorStop(0, 'rgba(30,42,58,0.9)');
-  glow.addColorStop(1, 'rgba(11,14,21,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 60, 900, 560);
-
-  spaced(ctx, 'A CARD DUEL OF LEDGERS', 88, 148, 13, PALETTE.gold, 'left', FONT.ui, '700', 5);
-  spaced(ctx, 'COUNTER', 84, 240, 76, PALETTE.paper, 'left', FONT.display, '700', 10);
-  spaced(ctx, 'PROOF', 84, 318, 76, PALETTE.gold, 'left', FONT.display, '700', 10);
-  rule(ctx, 88, 340, 560, 'rgba(232,196,122,0.4)');
-  label(ctx, 'Two ledgers. Four inks. Only one proof.', 88, 374, 17, PALETTE.text, 'left', FONT.ui);
-
-  // The four inks as shapes with their roles, so the suits are on the title screen too.
-  INKS.forEach((ink, index) => {
-    const y = 424 + index * 32;
-    glyph(ctx, ink.glyph, 100, y - 4, 11, ink.colour);
-    label(ctx, ink.role, 126, y, 13, ink.pale, 'left', FONT.ui, '700');
-    label(ctx, ink.note, 224, y, 12, PALETTE.muted, 'left', FONT.ui);
-  });
-
-  panel(ctx, 84, 566, 588, 108, 'rgba(9,12,18,0.85)', 'rgba(232,196,122,0.3)', 12);
-  label(ctx, 'Stage up to two cards, then pull the proof:', 108, 598, 15, PALETTE.text, 'left', FONT.ui);
-  label(ctx, 'the lead between the two cases is dealt as damage.', 108, 620, 15, PALETTE.text, 'left', FONT.ui);
-  label(ctx, 'CLICK A CARD  ·  SPACE PULLS  ·  P PASSES', 108, 648, 11, PALETTE.gold, 'left', FONT.mono, '700');
-  label(ctx, 'The Assessor stages first and shows its intent.', 108, 666, 11, PALETTE.dim, 'left', FONT.mono);
-
-  const pulse = 0.62 + Math.sin(clock * 3) * 0.38;
-  ctx.save();
-  ctx.globalAlpha = pulse;
-  spaced(ctx, 'PRESS ENTER TO OPEN THE LEDGER', 88, 726, 17, PALETTE.gold, 'left', FONT.ui, '700', 3);
-  ctx.restore();
-
-  // The fan: five cards of the dealt hand, spread and tilted so each one reads.
-  const baseX = 900;
-  const baseY = 470;
-  fan.forEach((card, index) => {
-    const off = index - (fan.length - 1) / 2;
-    const angle = (off * 9 * Math.PI) / 180;
-    const x = baseX + off * 92;
-    const y = baseY + Math.abs(off) * 16 + Math.sin(clock * 1.1 + index * 0.8) * 2;
+/** A fan of five cards, each at its own angle, as if dealt onto the table. */
+function fan(ctx, cards, cx, cy, spread) {
+  cards.forEach((card, i) => {
+    const angle = (i - (cards.length - 1) / 2) * spread;
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(cx + (i - (cards.length - 1) / 2) * 104, cy + Math.abs(i - (cards.length - 1) / 2) * 12);
     ctx.rotate(angle);
-    drawCard(ctx, card, -70, -94, 140, 188, {});
+    drawCard(ctx, card, 0, 0, 132, 184, { scale: 1.3 });
     ctx.restore();
   });
-  spaced(ctx, 'YOUR HAND', baseX, 640, 11, PALETTE.muted, 'center', FONT.ui, '700', 3);
-  label(ctx, 'each ink plays differently', baseX, 662, 12, PALETTE.dim, 'center', FONT.ui);
-
-  if (best > 0) label(ctx, `best duel: ${best} life left`, 1260, 786, 12, PALETTE.dim, 'right', FONT.mono);
-  label(ctx, 'a make.fun entry', 20, 786, 12, PALETTE.dim, 'left', FONT.mono);
 }
 
-/**
- * The verdict screen, shared by the win and the loss so the two read as one game: the table under
- * it, then a lit plate carrying the word, both ledgers with their bars, the tally and the case that
- * decided it. `won` picks the colours, the words and the last case shown.
- */
-export function drawVerdict(ctx, state, clock, won) {
-  const cx = 640;
-  const colour = won ? PALETTE.you : PALETTE.rival;
-  const result = state.result ?? { rounds: state.round, pulled: state.pulled, staged: state.staged };
-
-  drawTable(ctx, state, -1, clock);
-  ctx.fillStyle = 'rgba(8,11,17,0.78)';
-  ctx.fillRect(0, 58, 1280, 690);
-
-  // The plate: a deep lit field with a gilt edge, so it reads as the table's own ledger page.
-  const px = 190;
-  const py = 88;
-  const pw = 900;
-  const ph = 642;
-  const field = ctx.createLinearGradient(0, py, 0, py + ph);
-  field.addColorStop(0, won ? '#2b4048' : '#3a2a2c');
-  field.addColorStop(0.45, '#1a2430');
-  field.addColorStop(1, '#10161f');
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.7)';
-  ctx.shadowBlur = 44;
-  ctx.shadowOffsetY = 14;
-  panel(ctx, px, py, pw, ph, '#0f141c', won ? 'rgba(232,196,122,0.75)' : 'rgba(200,170,165,0.6)', 12, 2.4);
-  ctx.restore();
-  ctx.save();
-  roundRectPath(ctx, px + 2, py + 2, pw - 4, ph - 4, 10);
-  ctx.clip();
-  ctx.fillStyle = field;
-  ctx.fillRect(px, py, pw, ph);
-  const halo = ctx.createRadialGradient(cx, py + 150, 20, cx, py + 150, 460);
-  halo.addColorStop(0, won ? 'rgba(127,215,196,0.22)' : 'rgba(232,84,47,0.18)');
-  halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(px, py, pw, ph);
-  ctx.restore();
-  burst(ctx, cx, py + 120, clock, colour);
-
-  spaced(ctx, won ? 'THE LEDGER IS SEALED' : 'THE LEDGER CLOSES', cx, py + 44, 12, won ? PALETTE.gold : PALETTE.muted, 'center', FONT.ui, '700', 5);
-  spaced(ctx, won ? 'YOU WIN' : 'YOU LOSE', cx, py + 122, 74, won ? PALETTE.paper : '#d9b6aa', 'center', FONT.display, '700', 8);
-  label(ctx, won ? 'The Assessor\u2019s lantern goes out.' : 'Your lantern goes out. The Assessor keeps the ledger.', cx, py + 158, 16, colour, 'center', FONT.ui);
-
-  // Both ledgers, side by side: a name, a big number and a bar, as the table draws them.
-  const lw = 386;
-  panel(ctx, cx - lw - 14, py + 184, lw, 96, 'rgba(255,255,255,0.05)', 'rgba(127,215,196,0.3)', 9, 1.2);
-  label(ctx, 'YOUR LEDGER', cx - lw + 10, py + 208, 11, PALETTE.you, 'left', FONT.ui, '700');
-  label(ctx, String(state.you.life), cx - 30, py + 250, 40, PALETTE.paper, 'right', FONT.display, '700');
-  bar(ctx, cx - lw + 10, py + 258, lw - 40, 8, state.you.life / RULES.life, PALETTE.you);
-
-  panel(ctx, cx + 14, py + 184, lw, 96, 'rgba(255,255,255,0.05)', 'rgba(224,160,160,0.3)', 9, 1.2);
-  label(ctx, 'THE ASSESSOR', cx + 38, py + 208, 11, PALETTE.rival, 'left', FONT.ui, '700');
-  label(ctx, String(state.rival.life), cx + lw - 10, py + 250, 40, PALETTE.paper, 'right', FONT.display, '700');
-  bar(ctx, cx + 38, py + 258, lw - 40, 8, state.rival.life / RULES.life, PALETTE.rival);
-
-  const tally = `${result.rounds} ROUNDS  ·  ${result.pulled} PROOFS PULLED  ·  ${state.staged} CARDS STAGED`;
-  label(ctx, tally, cx, py + 308, 12, PALETTE.muted, 'center', FONT.mono, '700');
-
-  // The case that decided it, laid out as the last word.
-  const last = state.winCase ?? [];
-  if (last.length > 0) {
-    spaced(ctx, won ? 'THE CASE THAT SEALED IT' : 'THE CASE THAT BEAT YOU', cx, py + 342, 10, won ? PALETTE.gold : PALETTE.rival, 'center', FONT.mono, '700', 2);
-    const w = 96;
-    const gap = 14;
-    const total = last.length * w + (last.length - 1) * gap;
-    last.forEach((card, index) => {
-      drawCard(ctx, card, cx - total / 2 + index * (w + gap), py + 356, w, 132, { lift: won ? Math.sin(clock * 2 + index) * 3 : 0 });
-    });
-  }
-
-  const lesson = state.lesson ?? (won ? 'You read its intent and pulled when its ward could not answer.' : 'It pulled before your case could answer.');
-  wrap(ctx, lesson, cx, py + 528, 700, 15, PALETTE.text, FONT.ui, '400', 22);
-  prompt(ctx, 'ENTER  ·  duel again', clock);
-}
-
-/** A rounded rectangle path, so the plate's field can be clipped to it. */
-function roundRectPath(ctx, x, y, w, h, r) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-/** The victory: the ledger sealed and the case that did it. */
-export function drawVictory(ctx, state, clock) {
-  drawVerdict(ctx, state, clock, true);
-}
-
-/** The defeat: the ledger closed, the same tally, and one honest line on what beat you. */
-export function drawDefeat(ctx, state, clock) {
-  drawVerdict(ctx, state, clock, false);
-}
-
-/** The dark ground the title screen sits on, with a faint ledger grid and a warm rim. */
-function drawBackdrop(ctx) {
-  ctx.fillStyle = PALETTE.night;
-  ctx.fillRect(0, 0, 1280, 800);
-  const glow = ctx.createRadialGradient(640, 320, 60, 640, 320, 760);
-  glow.addColorStop(0, '#1a2330');
-  glow.addColorStop(0.6, '#111722');
-  glow.addColorStop(1, '#080a10');
+/** The title: wordmark, tagline, how to play in three lines, the cord key, and the prompt. */
+export function drawTitle(ctx, state, view) {
+  shade(ctx, 0, 0, 1280, 800, '#101f19', '#060b09');
+  const glow = ctx.createRadialGradient(640, 250, 30, 640, 250, 520);
+  glow.addColorStop(0, 'rgba(70,120,94,0.3)');
+  glow.addColorStop(1, 'rgba(70,120,94,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 1280, 800);
-  ctx.strokeStyle = 'rgba(120,150,180,0.05)';
-  for (let y = 0; y < 800; y += 34) {
-    ctx.beginPath();
-    ctx.moveTo(0, y + 0.5);
-    ctx.lineTo(1280, y + 0.5);
-    ctx.stroke();
-  }
-}
 
-/** A ring of ink strokes, turning slowly, behind the verdict. */
-function burst(ctx, cx, cy, clock, colour) {
-  const count = 28;
-  for (let i = 0; i < count; i += 1) {
-    const angle = (i / count) * Math.PI * 2 + clock * 0.16;
-    const near = 150 + (i % 3) * 16;
-    const far = near + 60 + Math.sin(clock * 1.7 + i) * 22;
-    ctx.strokeStyle = colour;
-    ctx.globalAlpha = 0.09 + (i % 4) * 0.03;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * near, cy + Math.sin(angle) * near);
-    ctx.lineTo(cx + Math.cos(angle) * far, cy + Math.sin(angle) * far);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}
+  fan(ctx, state.titleFan, 640, 262, 0.13);
 
-/** The pulsing prompt at the foot of a screen. */
-function prompt(ctx, text, clock) {
-  const pulse = 0.6 + Math.sin(clock * 3) * 0.4;
+  wordmark(ctx, 640, 494, 66);
+  spaced(ctx, 'A DUEL OF CORDS', 640, 522, 13, PALETTE.gold, 'center', FONT.ui, '700', 5);
+  const tagline = 'The Keeper of the Grove turns its card face-up before you choose. One card each, one clash, and the higher power takes the bell.';
+  wrap(ctx, tagline, 760, 15, FONT.ui, '400').forEach((line, i) => {
+    label(ctx, line, 640, 556 + i * 22, 15, PALETTE.muted, 'center', FONT.ui, '400');
+  });
+
+  // Three short rules, in a row, so the loop is readable before the first click.
+  const steps = [
+    ['1', 'READ ITS CARD', 'Its power and its cord are up before you pick.'],
+    ['2', 'CHOOSE YOURS', 'Click a card, then STRIKE it, or BANK it for a bigger Stone later.'],
+    ['3', 'TAKE THE BELL', 'Higher power wins it; pierce adds 2, ward cuts 2. Break its root.'],
+  ];
+  steps.forEach(([num, head, body], i) => {
+    const x = 200 + i * 300;
+    panel(ctx, x, 620, 272, 88, 'rgba(18,32,26,0.9)', '#2b4739', 10);
+    label(ctx, num, x + 22, 662, 26, PALETTE.gold, 'center', FONT.display, '700');
+    spaced(ctx, head, x + 42, 646, 10, PALETTE.paper, 'left', FONT.ui, '700', 1.8);
+    wrap(ctx, body, 216, 10.5, FONT.ui, '400').slice(0, 2).forEach((line, j) => {
+      label(ctx, line, x + 42, 664 + j * 14, 10.5, PALETTE.muted, 'left', FONT.ui, '400');
+    });
+  });
+
+  // The prompt, pulsing, with the four cord shapes beside it as a last look at the suits.
+  const pulse = 0.62 + 0.38 * Math.abs(Math.sin((view.clock ?? 0) * 2.2));
   ctx.save();
   ctx.globalAlpha = pulse;
-  spaced(ctx, text, 640, 776, 15, PALETTE.gold, 'center', FONT.ui, '700', 3);
+  spaced(ctx, 'CLICK OR PRESS ENTER TO DUEL', 640, 744, 15, PALETTE.paper, 'center', FONT.ui, '700', 3.4);
   ctx.restore();
+  CORDS.forEach((cord, i) => glyph(ctx, cord.glyph, 574 + i * 44, 768, 15, cord.colour));
+}
+
+/** The closing screen: a win or a loss, the two cards that ended it, and the two roots. */
+export function drawEnd(ctx, state, won) {
+  shade(ctx, 0, 0, 1280, 800, won ? '#1b3a2a' : '#3d211a', '#080d0b');
+  const glow = ctx.createRadialGradient(640, 330, 40, 640, 330, 640);
+  glow.addColorStop(0, won ? 'rgba(120,190,140,0.4)' : 'rgba(200,96,64,0.36)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 1280, 800);
+
+  const band = won ? PALETTE.gold : PALETTE.hurt;
+  ctx.fillStyle = band;
+  ctx.fillRect(0, 0, 1280, 6);
+  ctx.fillRect(0, 794, 1280, 6);
+
+  // A top strip: the wordmark on the left, the verdict word on the right, the bell count between.
+  wordmark(ctx, 214, 62, 30);
+  spaced(ctx, 'THE LAST BELL', 640, 60, 12, PALETTE.muted, 'center', FONT.ui, '700', 3);
+  spaced(ctx, won ? 'VICTORY' : 'DEFEAT', 1066, 62, 22, band, 'right', FONT.ui, '700', 5);
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fillRect(20, 82, 1240, 1);
+
+  // The two cards that ended it, big, with what each fought at.
+  const last = state.you.spent[state.you.spent.length - 1] ?? null;
+  const its = state.keeper.spent[state.keeper.spent.length - 1] ?? null;
+  if (last !== null && its !== null) {
+    drawCard(ctx, last, 466, 214, 158, 216, { scale: 1.42, glow: won ? PALETTE.gold : null });
+    drawCard(ctx, its, 814, 214, 158, 216, { scale: 1.42, glow: won ? null : PALETTE.hurt });
+    label(ctx, `YOUR ${state.result ? state.result.yourPower : last.number}`, 466, 348, 20, PALETTE.you, 'center', FONT.ui, '700');
+    label(ctx, `ITS ${state.result ? state.result.itsPower : its.number}`, 814, 348, 20, PALETTE.keeper, 'center', FONT.ui, '700');
+    label(ctx, 'vs', 640, 218, 22, PALETTE.muted, 'center', FONT.display, '700');
+    spaced(ctx, won ? 'YOUR CARD TOOK IT' : 'ITS CARD TOOK IT', 640, 252, 11, band, 'center', FONT.ui, '700', 2.4);
+  }
+
+  // The verdict, named plainly so a thumbnail says win or loss at once.
+  panel(ctx, 640 - 104, 380, 208, 42, won ? 'rgba(232,196,122,0.16)' : 'rgba(232,96,60,0.2)', band, 21, 2);
+  spaced(ctx, won ? 'VICTORY' : 'DEFEAT', 640, 408, 19, band, 'center', FONT.ui, '700', 5.5);
+
+  const verdict = won ? 'THE GROVE IS YOURS' : 'THE GROVE CLOSES';
+  label(ctx, verdict, 640, 486, 52, PALETTE.paper, 'center', FONT.display, '700');
+  const reason = won
+    ? state.reason === 'bells'
+      ? `You held the higher root when the fourteenth bell rang, ${state.you.root} to ${state.keeper.root}.`
+      : `The Keeper's root broke at bell ${state.bell}, with ${state.you.root} of yours still standing.`
+    : state.reason === 'bells'
+      ? `It held the higher root when the fourteenth bell rang, ${state.keeper.root} to ${state.you.root}.`
+      : `Your root broke at bell ${state.bell}, with ${state.keeper.root} of the Keeper's still standing.`;
+  wrap(ctx, reason, 800, 17, FONT.ui, '400').forEach((line, i) => {
+    label(ctx, line, 640, 522 + i * 25, 17, PALETTE.paper, 'center', FONT.ui, '400');
+  });
+
+  // The two totals, side by side, as the closing frame's proof of the score.
+  panel(ctx, 340, 572, 280, 92, 'rgba(18,32,26,0.94)', '#3d6152', 10);
+  panel(ctx, 660, 572, 280, 92, 'rgba(18,32,26,0.94)', '#3d6152', 10);
+  spaced(ctx, 'YOUR ROOT', 480, 598, 11, PALETTE.you, 'center', FONT.ui, '700', 2.4);
+  spaced(ctx, 'ITS ROOT', 800, 598, 11, PALETTE.keeper, 'center', FONT.ui, '700', 2.4);
+  label(ctx, String(state.you.root), 480, 650, 44, PALETTE.paper, 'center', FONT.display, '700');
+  label(ctx, String(state.keeper.root), 800, 650, 44, PALETTE.paper, 'center', FONT.display, '700');
+
+  spaced(ctx, `BELLS FOUGHT ${state.bell} · ROOTS FROM ${RULES.root}`, 640, 698, 10, PALETTE.muted, 'center', FONT.ui, '700', 2);
+  const pulse = 0.6 + 0.4 * Math.abs(Math.sin((state.clock ?? 0) * 2 + 0.6));
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  spaced(ctx, won ? 'PRESS R TO DUEL AGAIN' : 'PRESS R TO TAKE THE GROVE BACK', 640, 752, 15, PALETTE.paper, 'center', FONT.ui, '700', 3.2);
+  ctx.restore();
+  CORDS.forEach((cord, i) => glyph(ctx, cord.glyph, 574 + i * 44, 776, 14, cord.colour));
+}
+
+/** Where the title's start prompt can be clicked. */
+export const START_BOX = { x: 380, y: 716, w: 520, h: 64 };
+
+/** True when a click on the title starts the duel. */
+export function startHit(point) {
+  return point.x >= START_BOX.x && point.x <= START_BOX.x + START_BOX.w
+    && point.y >= START_BOX.y && point.y <= START_BOX.y + START_BOX.h;
 }

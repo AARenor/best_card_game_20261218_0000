@@ -1,108 +1,64 @@
-// The rules of a case, kept apart from the table that draws it: what a card is worth, what each
-// ink's printed role adds, which combinations pay, and how a lead becomes damage. Every function
-// here is pure, so the same two cases always give the same numbers and a screenshot replays from a
-// seed. A case is the row of up to four cards a side has staged.
+// The rules of a bell, as pure functions: what a card is worth, how two cards clash, and how much
+// damage the winner deals. Nothing here touches the screen or the clock, so the same numbers are
+// used by the Keeper's own search, by the pilot that stages the screenshots and by the table.
 
-import { INK, INKS, RULES } from './config.js';
+import { RULES } from './config.js';
 
-/** The printed combinations, in the order the table lists them. */
-export const COMBOS = [
-  { id: 'pair', name: 'PAIR', bonus: RULES.pairBonus, note: 'two cards of one value' },
-  { id: 'run', name: 'RUN', bonus: RULES.runBonus, note: 'three values in a row' },
-  { id: 'bond', name: 'BOND', bonus: RULES.bondBonus, note: 'three cards of one ink' },
-];
+/** The power a card prints, plus the bonus a Stone card takes from the cards its owner has banked. */
+export function cardPower(card, banked = 0) {
+  if (card === null || card === undefined) return 0;
+  const bonus = card.cord === 'stone' ? banked * RULES.stonePerBank : 0;
+  return card.number + bonus;
+}
+
+/** The damage a winning card deals before the loser's Ward is counted. */
+export function strikeDamage(winnerCard, margin) {
+  const pierce = winnerCard !== null && winnerCard.cord === 'thorn' ? RULES.pierce : 0;
+  return Math.min(RULES.damageCap, margin + pierce);
+}
+
+/** The damage a losing card's Ward cuts off, never below zero. */
+export function wardCut(loserCard) {
+  return loserCard !== null && loserCard !== undefined && loserCard.cord === 'reed' ? RULES.ward : 0;
+}
 
 /**
- * A case scored part by part, so the table can print the sum: each card's value and what its ink
- * adds, then the combinations. `ward` is the damage this case cuts from a pull against its side.
+ * One bell, resolved. `you` and `it` are the two cards (null when that side banked or passed), and
+ * `banks` is how many cards each side has banked. The result names the winner, the margin, the
+ * damage dealt and the two powers, so the table can print the same numbers the rules used.
  */
-export function scoreCase(cards) {
-  const parts = cards.map((card) => ({ id: card.id, ink: card.ink, base: card.value, bonus: 0, marks: [] }));
-  const tally = { cinnabar: 0, viridian: 0, ultramarine: 0, ochre: 0 };
-  for (const card of cards) tally[card.ink] += 1;
-
-  // VEIN: every Cinnabar gains 1 for each Cinnabar in the case, itself included.
-  for (const part of parts) {
-    if (part.ink === 'cinnabar') {
-      part.bonus += tally.cinnabar;
-      part.marks.push('vein');
-    }
+export function clashBell(you, it, banks) {
+  const yourPower = cardPower(you, banks.you);
+  const itsPower = cardPower(it, banks.keeper);
+  const margin = Math.abs(yourPower - itsPower);
+  const winner = yourPower > itsPower ? 'you' : itsPower > yourPower ? 'keeper' : 'tie';
+  if (winner === 'tie') {
+    return { winner, margin: 0, damage: 0, yourPower, itsPower, pierced: false, warded: false };
   }
-  // SEAL: every Ochre gives 2 to the highest other card in the case.
-  for (const part of parts) {
-    if (part.ink !== 'ochre') continue;
-    let best = null;
-    for (const other of parts) {
-      if (other === part) continue;
-      if (best === null || other.base + other.bonus > best.base + best.bonus) best = other;
-    }
-    if (best !== null) {
-      best.bonus += RULES.sealBonus;
-      best.marks.push('seal');
-    }
+  const winnerCard = winner === 'you' ? you : it;
+  const loserCard = winner === 'you' ? it : you;
+  const pierced = winnerCard !== null && winnerCard.cord === 'thorn';
+  const cut = wardCut(loserCard);
+  const raw = strikeDamage(winnerCard, margin);
+  const damage = Math.max(0, raw - cut);
+  return { winner, margin, damage, yourPower, itsPower, pierced, warded: cut > 0 };
+}
+
+/** True when the bell's damage ends the duel for `side`'s opponent. */
+export function isLethal(damage, targetRoot) {
+  return damage >= targetRoot;
+}
+
+/** The next side to act: the player always opens a bell, the Keeper always answers it. */
+export function bellNumber(state) {
+  return state.bell;
+}
+
+/** How the duel stands, in the one line the banner prints above the two cards. */
+export function standLine(result, youName, itName) {
+  if (result.winner === 'tie') return `DEAD BELL · ${youName} AND ${itName} MATCH AT ${result.yourPower}`;
+  if (result.winner === 'you') {
+    return `YOUR ${youName} ${result.yourPower} BEATS ${itName} ${result.itsPower} · ${result.damage} TO THE KEEPER`;
   }
-
-  const combos = combosOf(cards);
-  const cardTotal = parts.reduce((sum, part) => sum + part.base + part.bonus, 0);
-  const comboTotal = combos.reduce((sum, combo) => sum + combo.bonus, 0);
-  return {
-    total: cardTotal + comboTotal,
-    cardTotal,
-    comboTotal,
-    parts,
-    combos,
-    ward: tally.viridian * RULES.wardPerCard,
-    inks: tally,
-  };
-}
-
-/** Which of the printed combinations a case holds, each at most once. */
-export function combosOf(cards) {
-  const found = [];
-  if (cards.length < 2) return found;
-  const values = cards.map((card) => card.value).sort((a, b) => a - b);
-  const seen = new Map();
-  for (const value of values) seen.set(value, (seen.get(value) ?? 0) + 1);
-  if ([...seen.values()].some((count) => count >= 2)) found.push(COMBOS[0]);
-  if (hasRun(values)) found.push(COMBOS[1]);
-  const inks = new Map();
-  for (const card of cards) inks.set(card.ink, (inks.get(card.ink) ?? 0) + 1);
-  if ([...inks.values()].some((count) => count >= 3)) found.push(COMBOS[2]);
-  return found;
-}
-
-/** True when three of the values are consecutive, ignoring repeats. */
-function hasRun(values) {
-  const distinct = [...new Set(values)];
-  for (let i = 0; i + 2 < distinct.length; i += 1) {
-    if (distinct[i] + 1 === distinct[i + 1] && distinct[i + 1] + 1 === distinct[i + 2]) return true;
-  }
-  return false;
-}
-
-/** What a pull would deal: the lead, never under nothing, never over the cap, cut by the target's ward. */
-export function pullDamage(lead, ward) {
-  const raw = Math.min(Math.max(lead, 0), RULES.damageCap);
-  return Math.max(0, raw - ward);
-}
-
-/** The lead of one case over another: positive means the first is ahead. */
-export function leadOf(caseScore, otherScore) {
-  return caseScore.total - otherScore.total;
-}
-
-/** The ink a card is printed in, for names and colours. */
-export function inkOf(card) {
-  return INK[card.ink];
-}
-
-/** A one-line name for a case, for the log: its total and the combinations it holds. */
-export function describeCase(score) {
-  if (score.combos.length === 0) return `${score.total}`;
-  return `${score.total} (${score.combos.map((combo) => combo.name).join(' + ')})`;
-}
-
-/** Every ink with its role, for the key the table prints. */
-export function inkKey() {
-  return INKS.map((ink) => ({ id: ink.id, name: ink.name, role: ink.role, note: ink.note }));
+  return `ITS ${itName} ${result.itsPower} BEATS ${youName} ${result.yourPower} · ${result.damage} TO YOUR ROOT`;
 }

@@ -1,11 +1,11 @@
 // Canvas helpers the table and the screens share: rounded boxes, rules, text at a size, and the
-// four ink glyphs drawn as shapes so a suit is told apart by form and not by its name.
+// four cord glyphs drawn as shapes so a suit is told apart by form and not by its name.
 
 import { FONT, PALETTE } from './config.js';
 
 /** A rounded rectangle path, filled and/or stroked by the caller. */
 export function roundRect(ctx, x, y, w, h, r) {
-  const radius = Math.min(r, w / 2, h / 2);
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.arcTo(x + w, y, x + w, y + h, radius);
@@ -61,94 +61,15 @@ export function rule(ctx, x, y, w, colour = PALETTE.rule) {
   ctx.fillRect(x, y, w, 1);
 }
 
-/**
- * One of the four ink glyphs, centred at (cx, cy), `r` from centre to tip, filled in `colour`.
- * chevron, ring, diamond, square: four silhouettes, told apart at any size.
- */
-export function glyph(ctx, kind, cx, cy, r, colour) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.fillStyle = colour;
-  ctx.strokeStyle = colour;
-  if (kind === 'chevron') {
-    ctx.lineWidth = Math.max(2, r * 0.34);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const dy of [-r * 0.42, r * 0.32]) {
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.72, dy + r * 0.28);
-      ctx.lineTo(0, dy - r * 0.28);
-      ctx.lineTo(r * 0.72, dy + r * 0.28);
-      ctx.stroke();
-    }
-  } else if (kind === 'ring') {
-    ctx.lineWidth = Math.max(2, r * 0.4);
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.66, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (kind === 'diamond') {
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.92);
-    ctx.lineTo(r * 0.78, 0);
-    ctx.lineTo(0, r * 0.92);
-    ctx.lineTo(-r * 0.78, 0);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    const s = r * 0.72;
-    ctx.beginPath();
-    ctx.rect(-s, -s, s * 2, s * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath();
-    ctx.rect(-s * 0.34, -s * 0.34, s * 0.68, s * 0.68);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/** A horizontal bar from 0 to 1, with a soft cap. */
-export function bar(ctx, x, y, w, h, share, colour, back = '#1d2430') {
-  roundRect(ctx, x, y, w, h, h / 2);
-  ctx.fillStyle = back;
-  ctx.fill();
-  const filled = Math.max(0, Math.min(1, share)) * w;
-  if (filled > 0.5) {
-    roundRect(ctx, x, y, Math.max(h, filled), h, h / 2);
-    ctx.fillStyle = colour;
-    ctx.fill();
-  }
-}
-
-/** An arrow, used beside the lead in the proof band. */
-export function arrow(ctx, x, y, size, colour) {
-  ctx.save();
-  ctx.strokeStyle = colour;
-  ctx.fillStyle = colour;
-  ctx.lineWidth = Math.max(2, size * 0.16);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + size, y);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x + size, y);
-  ctx.lineTo(x + size * 0.62, y - size * 0.26);
-  ctx.lineTo(x + size * 0.62, y + size * 0.26);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-/** Wraps `text` to `width` and draws each line from `y` down, returning the next free baseline. */
-export function wrap(ctx, text, x, y, width, size, colour, font = FONT.ui, weight = '400', leading = null) {
+/** Text wrapped to `maxWidth`, one array entry per line, at the given size and font. */
+export function wrap(ctx, text, maxWidth, size, font = FONT.ui, weight = '400') {
   ctx.font = `${weight} ${size}px ${font}`;
   const words = text.split(' ');
   const lines = [];
   let line = '';
   for (const word of words) {
     const next = line === '' ? word : `${line} ${word}`;
-    if (ctx.measureText(next).width > width && line !== '') {
+    if (ctx.measureText(next).width > maxWidth && line !== '') {
       lines.push(line);
       line = word;
     } else {
@@ -156,16 +77,52 @@ export function wrap(ctx, text, x, y, width, size, colour, font = FONT.ui, weigh
     }
   }
   if (line !== '') lines.push(line);
-  const step = leading ?? size * 1.34;
-  lines.forEach((entry, index) => label(ctx, entry, x, y + index * step, size, colour, 'left', font, weight));
-  return y + lines.length * step;
+  return lines;
 }
 
-/** A soft vertical gradient over the table, so the middle of the screen sits back. */
-export function vignette(ctx, w, h) {
-  const shade = ctx.createRadialGradient(w / 2, h * 0.52, h * 0.18, w / 2, h * 0.52, h * 0.86);
-  shade.addColorStop(0, 'rgba(0,0,0,0)');
-  shade.addColorStop(1, 'rgba(0,0,0,0.55)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, w, h);
+/** One of the four cord glyphs at `size`, centred on `cx, cy`, drawn in `colour`. */
+export function glyph(ctx, kind, cx, cy, size, colour) {
+  const half = size / 2;
+  ctx.save();
+  ctx.fillStyle = colour;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = Math.max(1.5, size * 0.11);
+  ctx.beginPath();
+  if (kind === 'triangle') {
+    ctx.moveTo(cx, cy - half);
+    ctx.lineTo(cx + half * 0.92, cy + half * 0.72);
+    ctx.lineTo(cx - half * 0.92, cy + half * 0.72);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'ring') {
+    ctx.arc(cx, cy, half * 0.86, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, half * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'diamond') {
+    ctx.moveTo(cx, cy - half);
+    ctx.lineTo(cx + half * 0.78, cy);
+    ctx.lineTo(cx, cy + half);
+    ctx.lineTo(cx - half * 0.78, cy);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.rect(cx - half * 0.8, cy - half * 0.8, half * 1.6, half * 1.6);
+    ctx.fill();
+    ctx.fillStyle = colour === '#000000' ? '#ffffff' : 'rgba(8,13,12,0.62)';
+    ctx.beginPath();
+    ctx.rect(cx - half * 0.34, cy - half * 0.34, half * 0.68, half * 0.68);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** A soft vertical gradient inside a rectangle, from `top` to `bottom`. */
+export function shade(ctx, x, y, w, h, top, bottom) {
+  const grad = ctx.createLinearGradient(0, y, 0, y + h);
+  grad.addColorStop(0, top);
+  grad.addColorStop(1, bottom);
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, w, h);
 }

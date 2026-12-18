@@ -1,6 +1,6 @@
-// The fixed shape of the table and every number the duel is tuned by. Every screen draws into a
+// The fixed shape of the table and every number the duel is tuned by. The game draws into a
 // 1280x800 stage that the browser scales to the window, so one screenshot is the same picture on
-// any machine, and the contact sheet the judge sees is the table exactly as it is played.
+// any machine and the contact sheet the judge sees is the table exactly as it is played.
 
 export const VIEW = { width: 1280, height: 800 };
 
@@ -8,119 +8,122 @@ export const VIEW = { width: 1280, height: 800 };
 export const STEP = 1 / 60;
 
 export const RULES = {
-  life: 14,
+  root: 24,
   handStart: 5,
   handMax: 6,
-  caseMax: 4,
-  moves: 2,
-  pairBonus: 3,
-  runBonus: 4,
-  bondBonus: 5,
-  sealBonus: 2,
-  wardPerCard: 2,
-  damageCap: 6,
-  roundLimit: 14,
-  // The Assessor turns one card at a time at this pace, so its turn can be watched and its numbers
-  // read instead of resolving in a single frame.
-  rivalBeat: 0.7,
-  rivalSettle: 0.34,
-  pullHold: 1.6,
-  // The lead the Assessor insists on before it pulls, by how the duel is going.
-  beatAhead: 4,
-  beatEven: 3,
-  beatBehind: 2,
+  bankMax: 2,
+  bellMax: 14,
+  damageCap: 8,
+  // The Keeper's turn is paced in beats of about 700 ms so each of its moves can be watched and its
+  // numbers read, instead of the whole turn resolving in one frame.
+  beat: 0.7,
+  flip: 0.34,
+  clash: 0.7,
+  settle: 0.55,
+  // What each cord does when it is played, in the numbers the cards print.
+  pierce: 2,
+  ward: 2,
+  draw: 1,
+  stonePerBank: 1,
 };
 
 /**
- * The four inks, each told apart by colour and by a shape: a chevron, a ring, a diamond and a
- * square. Each carries a printed role, so a card is worth more than its number.
+ * The four cords, each told apart by colour and by a shape: a triangle, a ring, a diamond and a
+ * square. Each prints its role on the card, so a card is worth more than its number.
  */
-export const INKS = [
+export const CORDS = [
   {
-    id: 'cinnabar',
-    name: 'CINNABAR',
-    glyph: 'chevron',
-    colour: '#e8542f',
-    pale: '#ffd6c7',
-    deep: '#7a210c',
-    role: 'VEIN',
-    note: '+1 for every Cinnabar in the case, itself included',
+    id: 'thorn',
+    name: 'THORN',
+    glyph: 'triangle',
+    colour: '#d8452f',
+    pale: '#f6c9bd',
+    deep: '#5d1608',
+    role: 'PIERCE',
+    note: 'wins deal +2',
+    help: 'a bell it wins deals 2 more',
   },
   {
-    id: 'viridian',
-    name: 'VIRIDIAN',
+    id: 'reed',
+    name: 'REED',
     glyph: 'ring',
-    colour: '#2fae68',
-    pale: '#c6f0d8',
-    deep: '#0d4527',
-    role: 'BULWARK',
-    note: 'ward 2: a pull against you is cut by 2 while it stands',
+    colour: '#3fae74',
+    pale: '#c2ecd4',
+    deep: '#0d3d26',
+    role: 'WARD',
+    note: 'cuts 2 taken',
+    help: 'a bell it loses cuts 2 damage',
   },
   {
-    id: 'ultramarine',
-    name: 'ULTRAMARINE',
+    id: 'lantern',
+    name: 'LANTERN',
     glyph: 'diamond',
-    colour: '#3f7ce0',
-    pale: '#cddfff',
-    deep: '#123069',
-    role: 'GLOSS',
-    note: 'draw a card the moment it is staged',
+    colour: '#e0a92c',
+    pale: '#f7e2b0',
+    deep: '#5d3f06',
+    role: 'DRAW',
+    note: 'draw a card',
+    help: 'draws a card as it is played',
   },
   {
-    id: 'ochre',
-    name: 'OCHRE',
+    id: 'stone',
+    name: 'STONE',
     glyph: 'square',
-    colour: '#d99a1f',
-    pale: '#ffe7b3',
-    deep: '#6a4406',
-    role: 'SEAL',
-    note: '+2 to the highest other card in the case',
+    colour: '#8f9ab3',
+    pale: '#d5dbe8',
+    deep: '#252c3c',
+    role: 'BANK',
+    note: '+1 per banked',
+    help: '+1 power for each card you bank',
   },
 ];
 
-/** Ink by id, for names and colours while scoring. */
-export const INK = Object.fromEntries(INKS.map((ink) => [ink.id, ink]));
+/** Cord by id, for names and colours while scoring. */
+export const CORD = Object.fromEntries(CORDS.map((cord) => [cord.id, cord]));
 
 /** Where each part of the table sits. One place, so the renderer and the hit tests agree. */
 export const LAYOUT = {
-  topBar: { x: 0, y: 0, w: 1280, h: 58 },
-  rival: { x: 20, y: 66, w: 300, h: 132 },
-  rivalCase: { x: 336, y: 84, w: 604, h: 168 },
-  intent: { x: 958, y: 66, w: 302, h: 186 },
-  proof: { x: 20, y: 262, w: 1240, h: 104 },
-  yourCase: { x: 336, y: 378, w: 604, h: 168 },
-  you: { x: 20, y: 372, w: 300, h: 132 },
-  hand: { x: 20, y: 556, w: 1240, h: 186 },
-  log: { x: 20, y: 748, w: 1240, h: 40 },
-  key: { x: 958, y: 372, w: 302, h: 176 },
-  card: { w: 104, h: 144 },
-  handCard: { w: 122, h: 168 },
-  slot: { w: 104, h: 144, gap: 26 },
+  topBar: { x: 0, y: 0, w: 1280, h: 46 },
+  keeper: { x: 20, y: 56, w: 310, h: 150 },
+  you: { x: 20, y: 216, w: 310, h: 150 },
+  bank: { x: 20, y: 376, w: 310, h: 56 },
+  key: { x: 950, y: 56, w: 310, h: 224 },
+  log: { x: 950, y: 292, w: 310, h: 132 },
+  read: { x: 950, y: 436, w: 310, h: 218 },
+  itsCard: { x: 366, y: 82, w: 108, h: 150 },
+  yourCard: { x: 806, y: 82, w: 108, h: 150 },
+  score: { x: 346, y: 312, w: 588, h: 128 },
+  handLabel: { x: 20, y: 452, w: 400, h: 20 },
+  hand: { y: 470, w: 120, h: 190, gap: 10, left: 20, width: 920 },
+  foot: { x: 20, y: 776, w: 1240, h: 22 },
 };
 
 export const PALETTE = {
-  night: '#0b0e15',
-  felt: '#11161f',
-  feltLight: '#18202b',
-  rule: '#243040',
-  ink: '#e9e2cf',
-  paper: '#f4ecd8',
-  paperEdge: '#d8ccb0',
-  text: '#ece6d6',
-  muted: '#8d97a8',
-  dim: '#5a6478',
+  night: '#080d0c',
+  dusk: '#0e1614',
+  felt: '#122019',
+  feltLight: '#182a21',
+  rule: '#264036',
+  ruleSoft: '#1b2f27',
+  paper: '#f2e7cd',
+  paperEdge: '#d9caa6',
+  paperShade: '#e2d4b4',
+  text: '#ece5d2',
+  muted: '#8fa196',
+  dim: '#5a6b62',
   gold: '#e8c47a',
-  hurt: '#e8542f',
-  heal: '#4fd18a',
+  hurt: '#e8603c',
+  heal: '#5fd39a',
   you: '#7fd7c4',
-  rival: '#e0a0a0',
+  keeper: '#e8a08a',
+  moon: '#cfe3d8',
 };
 
 export const FONT = {
-  display: '"Georgia", "Times New Roman", serif',
+  display: '"Georgia", "DejaVu Serif", "Times New Roman", serif',
   ui: '"DejaVu Sans", "Liberation Sans", system-ui, sans-serif',
   mono: '"DejaVu Sans Mono", "Liberation Mono", monospace',
 };
 
 /** Where the best duel is kept between visits (this browser only). */
-export const BEST_KEY = 'counterproof.best';
+export const BEST_KEY = 'bramble.best';

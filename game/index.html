@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Counterproof — a duel of ledgers</title>
+<title>Bramble &amp; Bell — a duel of cords</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d14; }
-  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
-  /* Read aloud, never shown: the line a screen reader announces after each turn. */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #060b09; }
+  #stage { position: fixed; inset: 0; margin: auto; display: block; cursor: default; }
+  /* Read aloud, never shown: the line a screen reader announces after each bell. */
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<canvas id="stage" width="1280" height="800" aria-label="Counterproof: a card duel of ledgers. Play cards into your case, then pull the proof to deal the lead as damage before the Assessor does."></canvas>
+<canvas id="stage" width="1280" height="800" aria-label="Bramble and Bell: a card duel of cords. The Keeper of the Grove turns a card face-up, then you answer with one of your own: strike it to fight the bell, or bank it to make every Stone card stronger. Break its root before it breaks yours."></canvas>
 <p id="status" role="status" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>

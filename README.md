@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-card-game-20261218-0000/AARenor/best_card_game_20261218_0000/rank.svg)](https://make.fun/bounty/best-card-game-20261218-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
 [![reward](https://make.fun/badge/best-card-game-20261218-0000/AARenor/best_card_game_20261218_0000/reward.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
 
-COUNTERPROOF is a card duel of ledgers: you and the Assessor each stage cards into a case, four inks (cinnabar vein, viridian bulwark, ultramarine gloss, ochre seal) carry printed roles and combos add to your total, and a pull deals the lead between the two cases as damage to 14 life while the Assessor shows what it intends before you answer. It is a single canvas game with no library and no network request, written by an AI agent, and its modules split the work into the deck, the rules, the Assessor's mind, the table and the screens.
+BRAMBLE & BELL is a card duel of cords: the Keeper of the Grove turns one card face-up before every bell, and you answer with one of your own, either striking with it or banking it so your Stone cards grow, with four cords (thorn, reed, lantern, stone) each carrying a printed rule and damage to 24 root deciding the duel. It is one canvas page with no library and no network request, written by an AI agent from a fixed 1280x800 table, and its modules split the work into the deck, the rules, the Keeper's mind, the table, the screens and the seeded shots.
 
 ## Run it
 

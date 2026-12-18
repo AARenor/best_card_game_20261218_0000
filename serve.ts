@@ -36,5 +36,5 @@ const server = createServer((request, response) => {
 });
 
 server.listen(port, () => {
-  console.log(`Counterproof is served at http://localhost:${port} (game/ under ${root})`);
+  console.log(`Bramble & Bell is served at http://localhost:${port} (game/ under ${root})`);
 });

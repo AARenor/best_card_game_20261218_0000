@@ -1,278 +1,227 @@
-// The duel itself: whose move it is, what the two cases hold, what a pull deals and when the
-// lanterns go out. The table draws this state and never changes it; the input and the Assessor call
-// the verbs here (stage, pull, pass) and `advance` walks the beats between them.
-//
-// A round runs the Assessor first, then you. The Assessor stages its cards one beat at a time, so
-// you watch it commit and then answer: you stage your own cards and pull if your case leads. A pull
-// needs a case on both sides, deals the lead capped at six and cut by the other side's ward, and
-// clears both cases, so building a huge case is a gamble the other side can pull out from under you.
+// The duel itself: a bell-by-bell clash in which the Keeper turns its card face-up before you pick
+// yours, so every bell is a decision you can read. One card each, one clash, damage to the loser's
+// root. This file holds the state and its clock; the rules are in rules.js and the mind is in ai.js.
 
 import { RULES, STEP } from './config.js';
-import { drawCard, fillHand } from './deck.js';
-import { decide, readIntent } from './ai.js';
-import { makeRandom, shuffle } from './random.js';
-import { describeCase, pullDamage, scoreCase } from './rules.js';
+import { drawCards, shuffledDeck } from './deck.js';
+import { clashBell } from './rules.js';
 
 export const PHASE = {
-  TITLE: 'title',
+  KEEPER: 'keeper',
+  INTENT: 'intent',
   YOURS: 'yours',
-  RIVAL: 'rival',
-  PULL: 'pull',
+  CLASH: 'clash',
+  SETTLE: 'settle',
   OVER: 'over',
 };
 
-/** A fresh duel for `seed`, dealt and waiting on the Assessor's opening move. */
+/** A fresh duel for `seed`: both roots full, both hands dealt, the Keeper holding the first move. */
 export function createDuel(seed) {
-  return {
+  const deck = shuffledDeck(seed);
+  const youDeck = deck.splice(0, 20);
+  const keeperDeck = deck.splice(0, 20);
+  const state = {
     seed,
-    next: makeRandom(seed ^ 0x5f3759df),
-    phase: PHASE.YOURS,
-    round: 1,
-    turns: 0,
-    you: { life: RULES.life, hand: [], case: [], deck: [], discard: [] },
-    rival: { life: RULES.life, hand: [], case: [], deck: [], discard: [] },
-    moves: RULES.moves,
-    log: [],
+    bell: 1,
+    phase: PHASE.KEEPER,
+    clock: RULES.beat,
+    you: { root: RULES.root, hand: [], bank: 0, deck: youDeck, spent: [] },
+    keeper: { root: RULES.root, hand: [], bank: 0, deck: keeperDeck, spent: [] },
+    intent: null,
+    intentBanked: false,
+    yourPlay: null,
+    yourBanked: false,
+    bankedThisBell: false,
     result: null,
-    beat: null,
-    clock: 0,
-    shake: 0,
-    floats: [],
-    pulled: 0,
-    staged: 0,
     winner: null,
-    lastPull: null,
-    finalCase: null,
-    decisiveCase: null,
-    pick: null,
+    reason: null,
+    log: [],
+    fx: { shake: 0, flip: 0, hurt: null },
+    titleFan: deck.slice(0, 5),
+    hint: 'Click a card, then STRIKE it or BANK it.',
   };
-}
-
-/** Deals a fresh duel: both hands filled, both cases empty, the log opened, the Assessor to move. */
-export function dealDuel(state, deck) {
-  state.you.deck = deck.slice();
-  state.rival.deck = shuffle(deck.slice(), state.next);
-  for (const who of ['you', 'rival']) {
-    state[who].hand = [];
-    state[who].case = [];
-    state[who].discard = [];
-    fillHand(state, who, RULES.handStart);
-  }
-  state.round = 1;
-  state.turns = 0;
-  pushLog(state, `Duel opened. Both ledgers stand at ${RULES.life}.`);
-  pushLog(state, 'The Assessor opens: watch what it stages, then answer.');
-  beginRival(state);
+  state.you.hand = drawCards(state.you.deck, RULES.handStart);
+  state.keeper.hand = drawCards(state.keeper.deck, RULES.handStart);
   return state;
 }
 
-/** Adds a line to the log, keeping the last four. */
-export function pushLog(state, line) {
-  state.log.push(line);
-  if (state.log.length > 4) state.log.shift();
+/** One line in the duel's own log, newest first, kept to what fits on the table. */
+function note(state, text, tone = 'plain') {
+  state.log.unshift({ text, tone });
+  if (state.log.length > 6) state.log.pop();
 }
 
-/** True when the player may still stage a card this turn. */
-export function canStage(state) {
-  return state.phase === PHASE.YOURS && state.moves > 0 && state.you.case.length < RULES.caseMax;
-}
-
-/** True when the player may pull: on their move, with a case of their own and one to answer. */
-export function canPull(state) {
-  return state.phase === PHASE.YOURS && state.you.case.length > 0 && state.rival.case.length > 0;
-}
-
-/** Stages hand card `index` into the player's case, paying one move. */
-export function stageCard(state, index) {
-  if (!canStage(state)) return false;
-  const card = state.you.hand[index];
-  if (card === undefined) return false;
-  state.you.hand.splice(index, 1);
-  state.you.case.push(card);
-  state.moves -= 1;
-  state.staged += 1;
-  if (card.ink === 'ultramarine') {
-    drawCard(state, 'you');
-    pushLog(state, `Gloss: the ${card.value} of Ultramarine draws you a card.`);
-  } else {
-    pushLog(state, `You stage the ${card.value} of ${card.ink}.`);
+/** Draws for a side, up to the hand cap. Twenty cards a side is more than fourteen bells can use. */
+function draw(state, side, count = 1) {
+  const owner = state[side];
+  for (let i = 0; i < count; i += 1) {
+    if (owner.hand.length >= RULES.handMax) continue;
+    const card = owner.deck.shift();
+    if (card !== undefined) owner.hand.push(card);
   }
+}
+
+/** The player strikes with `card`: it leaves the hand, its cord acts, and the bell resolves. */
+export function strike(state, card) {
+  if (state.phase !== PHASE.YOURS) return false;
+  const index = state.you.hand.findIndex((held) => held.id === card.id);
+  if (index < 0) return false;
+  state.you.hand.splice(index, 1);
+  state.you.spent.push(card);
+  state.yourPlay = card;
+  state.yourBanked = false;
+  if (card.cord === 'lantern') draw(state, 'you', RULES.draw);
+  resolve(state);
   return true;
 }
 
 /**
- * Reads the proof: the lead between the cases is dealt as damage, cut by the other side's ward, and
- * both cases go to the discard. The pull ends the exchange, so a big case is a gamble: whoever
- * pulls first spends it, and the lead is capped, so hoarding pays only so far.
+ * The player banks `card` instead: it still fights this bell at its printed number, but its cord is
+ * silenced and the bank rises, which every Stone card reads. One bank a bell, two in a duel.
  */
-function resolvePull(state, by) {
-  const myCards = by === 'you' ? state.you.case : state.rival.case;
-  const theirCards = by === 'you' ? state.rival.case : state.you.case;
-  const mine = scoreCase(myCards);
-  const theirs = scoreCase(theirCards);
-  const lead = mine.total - theirs.total;
-  const damage = pullDamage(lead, theirs.ward);
-  const against = pullDamage(-lead, mine.ward);
-  const beat = { kind: 'pull', by, lead, damage, against, mine, theirs, myCards: myCards.slice(), theirCards: theirCards.slice(), clock: 0 };
-  const puller = by === 'you' ? 'you' : 'rival';
-  const target = by === 'you' ? 'rival' : 'you';
-  state.you.discard.push(...state.you.case);
-  state.rival.discard.push(...state.rival.case);
-  state.you.case = [];
-  state.rival.case = [];
-  state.beat = beat;
-  state.phase = PHASE.PULL;
-  state.lastPull = by;
-
-  if (damage > 0) {
-    state[target].life = Math.max(0, state[target].life - damage);
-    state.pulled += 1;
-    state.shake = 1;
-    state.finalCase = { by, cards: myCards.slice(), damage };
-    if (state[target].life <= 0) state.decisiveCase = myCards.slice();
-    state.floats.push({ who: target, text: `-${damage}`, clock: 0, kind: 'hurt' });
-    pushLog(state, `${puller === 'you' ? 'You pull' : 'The Assessor pulls'}: ${describeCase(mine)} against ${describeCase(theirs)}, lead ${lead >= 0 ? '+' : ''}${lead}, ${damage} damage to ${target === 'you' ? 'you' : 'the Assessor'}.`);
-  } else if (against > 0) {
-    state[puller].life = Math.max(0, state[puller].life - against);
-    state.shake = 1;
-    state.floats.push({ who: puller, text: `-${against}`, clock: 0, kind: 'hurt' });
-    pushLog(state, `${puller === 'you' ? 'You pull' : 'The Assessor pulls'} behind: the ward answers for ${against}.`);
-  } else {
-    state.floats.push({ who: target, text: 'HELD', clock: 0, kind: 'held' });
-    pushLog(state, `${puller === 'you' ? 'You pull' : 'The Assessor pulls'} level: no damage, both cases clear.`);
-  }
-  return beat;
-}
-
-/** Takes the proof on the player's move. */
-export function pullProof(state) {
-  if (!canPull(state)) return false;
-  resolvePull(state, 'you');
-  return true;
-}
-
-/** Ends the player's move without a pull, handing the table back to the Assessor. */
-export function passTurn(state) {
+export function bank(state, card) {
   if (state.phase !== PHASE.YOURS) return false;
-  pushLog(state, 'You hold your proof back.');
-  state.beat = null;
-  beginRival(state);
+  if (state.bankedThisBell || state.you.bank >= RULES.bankMax) return false;
+  const index = state.you.hand.findIndex((held) => held.id === card.id);
+  if (index < 0) return false;
+  state.you.hand.splice(index, 1);
+  state.you.spent.push(card);
+  state.you.bank += 1;
+  state.bankedThisBell = true;
+  state.yourPlay = card;
+  state.yourBanked = true;
+  note(state, `You bank ${card.number}: its cord is silent, and your Stone cards read +${state.you.bank}.`, 'you');
+  resolve(state);
   return true;
 }
 
-/** Hands the turn to the Assessor, which now acts one beat at a time. */
-export function beginRival(state) {
-  if (checkOver(state)) return;
-  state.phase = PHASE.RIVAL;
-  state.moves = RULES.moves;
-  state.beat = { kind: 'rival', step: 0, clock: 0, actions: RULES.moves, card: null };
+/** The Keeper's answer to your card, resolved with the same rules your own card is. */
+function resolve(state) {
+  const result = clashBell(state.yourPlay, state.intent, {
+    you: state.yourBanked ? state.you.bank - 1 : state.you.bank,
+    keeper: state.intentBanked ? state.keeper.bank - 1 : state.keeper.bank,
+  });
+  state.result = result;
+  if (result.winner === 'you') {
+    state.keeper.root = Math.max(0, state.keeper.root - result.damage);
+    state.fx.hurt = { side: 'keeper', amount: result.damage };
+  } else if (result.winner === 'keeper') {
+    state.you.root = Math.max(0, state.you.root - result.damage);
+    state.fx.hurt = { side: 'you', amount: result.damage };
+    state.fx.shake = 0.35;
+  }
+  state.phase = PHASE.CLASH;
+  state.clock = RULES.clash;
+  state.fx.flip = RULES.flip;
+  note(state, describe(result), result.winner === 'you' ? 'you' : result.winner === 'keeper' ? 'keeper' : 'plain');
 }
 
-/** One Assessor action: pull when the lead is there, else stage its chosen card. */
-function rivalAct(state) {
-  const action = decide(state);
-  if (action.kind === 'pull') {
-    resolvePull(state, 'rival');
+/** The clash's one line, as the log and the screen reader both say it. */
+function describe(result) {
+  if (result.winner === 'tie') return `Dead bell at ${result.yourPower}: no damage either way.`;
+  const pierce = result.pierced ? ' (pierce +2)' : '';
+  const ward = result.warded ? ' (ward −2)' : '';
+  if (result.winner === 'you') return `Your ${result.yourPower} beats its ${result.itsPower}: ${result.damage} to the Keeper${pierce}${ward}.`;
+  return `Its ${result.itsPower} beats your ${result.yourPower}: ${result.damage} to your root${pierce}${ward}.`;
+}
+
+/** The Keeper commits its move for this bell: a card, and whether it banks it. */
+export function setIntent(state, card, banked) {
+  const owner = state.keeper;
+  if (card !== null) {
+    const index = owner.hand.findIndex((held) => held.id === card.id);
+    if (index >= 0) owner.hand.splice(index, 1);
+    owner.spent.push(card);
+    if (banked) owner.bank += 1;
+    if (card.cord === 'lantern' && !banked) draw(state, 'keeper', RULES.draw);
+  }
+  state.intent = card;
+  state.intentBanked = banked && card !== null;
+}
+
+/** Starts the next bell: both sides draw, the Keeper thinks again. */
+function nextBell(state) {
+  if (state.keeper.root <= 0) {
+    endDuel(state, 'you', 'root');
     return;
   }
-  const card = action.card;
-  const at = state.rival.hand.indexOf(card);
-  if (at >= 0) state.rival.hand.splice(at, 1);
-  state.rival.case.push(card);
-  if (card.ink === 'ultramarine') {
-    drawCard(state, 'rival');
-    pushLog(state, `The Assessor stages a ${card.value} of Ultramarine and draws.`);
-  } else {
-    pushLog(state, `The Assessor stages the ${card.value} of ${card.ink}.`);
-  }
-}
-
-/** True when a lantern is out; sets the winner and the over phase. */
-export function checkOver(state) {
-  if (state.phase === PHASE.OVER) return true;
-  if (state.you.life <= 0 || state.rival.life <= 0) {
-    state.winner = state.rival.life <= 0 ? 'you' : 'rival';
-    state.phase = PHASE.OVER;
-    state.result = { winner: state.winner, rounds: state.round, pulled: state.pulled, staged: state.staged };
-    state.beat = null;
-    pushLog(state, state.winner === 'you' ? 'The Assessor\u2019s lantern goes out.' : 'Your lantern goes out.');
-    return true;
-  }
-  if (state.round > RULES.roundLimit) {
-    state.winner = state.you.life >= state.rival.life ? 'you' : 'rival';
-    state.phase = PHASE.OVER;
-    state.result = { winner: state.winner, rounds: state.round - 1, pulled: state.pulled, staged: state.staged };
-    pushLog(state, 'The ledger closes on the round limit.');
-    return true;
-  }
-  return false;
-}
-
-/** Walks the duel forward by `dt` seconds of fixed steps. Never reads the wall clock. */
-export function advance(state, dt) {
-  const steps = Math.max(1, Math.round(dt / STEP));
-  for (let i = 0; i < steps; i += 1) tick(state, STEP);
-}
-
-/** One fixed step. */
-function tick(state, dt) {
-  state.clock += dt;
-  if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 2.2);
-  for (const float of state.floats) float.clock += dt;
-  state.floats = state.floats.filter((float) => float.clock < 1.8);
-
-  if (state.phase === PHASE.PULL && state.beat !== null) {
-    state.beat.clock += dt;
-    if (state.beat.clock >= RULES.pullHold) {
-      const by = state.beat.by;
-      state.beat = null;
-      if (checkOver(state)) return;
-      if (by === 'you') beginRival(state);
-      else beginYourTurn(state);
-    }
+  if (state.you.root <= 0) {
+    endDuel(state, 'keeper', 'root');
     return;
   }
-
-  if (state.phase === PHASE.RIVAL && state.beat !== null) {
-    const beat = state.beat;
-    beat.clock += dt;
-    if (beat.step === 0) {
-      if (beat.clock >= RULES.rivalBeat) {
-        rivalAct(state);
-        beat.step = 1;
-        beat.clock = 0;
-      }
-      return;
-    }
-    if (state.phase === PHASE.RIVAL && beat.clock >= RULES.rivalSettle) {
-      beat.step = 0;
-      beat.clock = 0;
-      beat.actions -= 1;
-      if (beat.actions <= 0) {
-        pushLog(state, 'The Assessor ends its move.');
-        beginYourTurn(state);
-      }
-    }
+  if (state.bell >= RULES.bellMax) {
+    if (state.you.root > state.keeper.root) endDuel(state, 'you', 'bells');
+    else endDuel(state, 'keeper', 'bells');
+    return;
   }
+  state.bell += 1;
+  state.intent = null;
+  state.intentBanked = false;
+  state.yourPlay = null;
+  state.yourBanked = false;
+  state.bankedThisBell = false;
+  state.result = null;
+  state.fx.hurt = null;
+  draw(state, 'you', 1);
+  draw(state, 'keeper', 1);
+  state.phase = PHASE.KEEPER;
+  state.clock = RULES.beat;
 }
 
-/** Starts the player's move: a fresh round of moves, a full hand drawn, the round counted. */
-export function beginYourTurn(state) {
-  if (checkOver(state)) return;
-  if (state.turns > 0) state.round += 1;
-  state.turns += 1;
-  state.phase = PHASE.YOURS;
-  state.moves = RULES.moves;
-  state.beat = null;
-  state.pick = null;
-  fillHand(state, 'you', RULES.handMax);
-  fillHand(state, 'rival', RULES.handMax);
-  pushLog(state, `Round ${state.round}. Your move.`);
+/** Ends the duel with a winner and the reason, for the closing screen's one honest line. */
+function endDuel(state, winner, reason) {
+  state.phase = PHASE.OVER;
+  state.clock = 0;
+  state.winner = winner;
+  state.reason = reason;
+  state.hint = winner === 'you' ? 'Press R to duel again.' : 'Press R to take the grove back.';
+  note(state, winner === 'you' ? 'The Keeper\'s root gives way.' : 'Your root gives way.', winner === 'you' ? 'you' : 'keeper');
 }
 
-/** The case that decided the duel: the pull that put the last lantern out, else the last pull. */
-export function closingCase(state) {
-  if (state.decisiveCase !== null && state.decisiveCase.length > 0) return state.decisiveCase;
-  if (state.finalCase !== null && state.finalCase.cards.length > 0) return state.finalCase.cards;
-  return state.you.hand.slice(0, 3);
+/**
+ * Steps the duel by one fixed step: the Keeper's beat, the flip of its card, the clash's own beat and
+ * the settle between bells. Called with `choose` (the Keeper's mind) so the duel stays testable.
+ */
+export function advance(state, dt, choose) {
+  state.fx.shake = Math.max(0, state.fx.shake - dt);
+  state.fx.flip = Math.max(0, state.fx.flip - dt);
+  if (state.phase === PHASE.OVER) return state;
+  state.clock -= dt;
+  if (state.clock > 0) return state;
+
+  if (state.phase === PHASE.KEEPER) {
+    const move = choose(state);
+    setIntent(state, move.card, move.bank);
+    state.phase = PHASE.INTENT;
+    state.clock = RULES.flip;
+    return state;
+  }
+  if (state.phase === PHASE.INTENT) {
+    state.phase = PHASE.YOURS;
+    state.clock = 0;
+    state.hint = state.intentBanked
+      ? 'It banks: no cord, only its number. Answer it.'
+      : 'Its card is up. Click a card, then STRIKE it or BANK it.';
+    return state;
+  }
+  if (state.phase === PHASE.CLASH) {
+    state.phase = PHASE.SETTLE;
+    state.clock = RULES.settle;
+    return state;
+  }
+  if (state.phase === PHASE.SETTLE) {
+    nextBell(state);
+    return state;
+  }
+  return state;
+}
+
+/** Runs the clock forward `seconds`, for the staged screenshots only. */
+export function advanceBy(state, seconds, choose) {
+  let left = seconds;
+  while (left > 0 && state.phase !== PHASE.OVER) {
+    advance(state, STEP, choose);
+    left -= STEP;
+  }
+  return state;
 }

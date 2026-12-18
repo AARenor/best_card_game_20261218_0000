@@ -1,77 +1,66 @@
-// The Assessor: the rival across the table. It plays by the same rules the player does, and it
-// shows its hand before it acts: `readIntent` says what it means to do next, so the player can
-// overtake its lead and spoil the pull. Its choice is drawn from the duel's seeded source, so the
-// same seed always plays the same duel.
+// The Keeper's mind: it commits a card face-up before you choose, so its turn is a promise you can
+// answer. It reads the powers you have spent, expects your next card to look like them, and spends
+// the cheapest card that beats that expectation. When it is comfortably ahead it banks a Stone and
+// lets the bank grow; when it is behind it spends its biggest card.
 
 import { RULES } from './config.js';
-import { scoreCase } from './rules.js';
+import { cardPower } from './rules.js';
 
-/** How far ahead on life the Assessor is: it gets greedier when it is comfortable. */
-function threshold(state) {
-  const gap = state.rival.life - state.you.life;
-  if (gap >= 5) return RULES.beatAhead + 1;
-  if (gap >= 0) return RULES.beatAhead;
-  if (gap >= -5) return RULES.beatEven;
-  return RULES.beatBehind;
+/** What the Keeper expects your next card to be worth: the mean of the powers you have played. */
+export function readYou(state) {
+  const played = state.you.spent.map((card) => cardPower(card, 0));
+  if (played.length === 0) return 5;
+  const total = played.reduce((sum, value) => sum + value, 0);
+  return Math.max(2, Math.min(10, Math.round(total / played.length)));
+}
+
+/** Every card in the Keeper's hand, strongest last, with the power it would fight at. */
+function ranked(state) {
+  return state.keeper.hand
+    .map((card) => ({ card, power: cardPower(card, state.keeper.bank) }))
+    .sort((a, b) => a.power - b.power);
 }
 
 /**
- * What the Assessor means to do with its next move, for the intent panel: a pull at a stated lead,
- * or a card it is about to stage. Pure: it reads the table and nothing else.
+ * The Keeper's move for this bell: `{card, bank}`. It never looks at your hand, only at what you
+ * have shown it and at the two roots, so a good read of its habits is a real advantage.
  */
-export function readIntent(state) {
-  const mine = scoreCase(state.rival.case);
-  const yours = scoreCase(state.you.case);
-  const lead = mine.total - yours.total;
-  const need = threshold(state);
-  const full = state.rival.case.length >= RULES.caseMax;
-  const answerable = yours.total > 0;
-  if (full) return { kind: 'pull', lead, need, why: 'its case is full: it must pull' };
-  if (answerable && lead >= need) return { kind: 'pull', lead, need, why: `it pulls at a lead of ${need}` };
-  const card = chooseCard(state);
-  if (card === null) return { kind: 'pull', lead, need, why: 'it has nothing left to stage' };
-  return { kind: 'stage', lead, need, card, why: `it stages ${card.ink} ${card.value} to reach ${need}` };
-}
+export function chooseMove(state) {
+  const hand = ranked(state);
+  if (hand.length === 0) return { card: null, bank: false };
+  const expect = readYou(state);
+  const behind = state.keeper.root < state.you.root;
+  const ahead = state.keeper.root - state.you.root >= 8;
+  const canBank = state.keeper.bank < RULES.bankMax;
 
-/**
- * The card the Assessor stages: the one that raises its lead most, with a thumb on the scale for a
- * Bulwark while it already leads (so its lead survives the counter-pull) and a Gloss when its hand
- * is thin. Ties go to the lower value, to keep its big cards for a later pull.
- */
-export function chooseCard(state) {
-  const hand = state.rival.hand;
-  if (hand.length === 0) return null;
-  const yours = scoreCase(state.you.case).total;
-  const base = scoreCase(state.rival.case);
-  let best = null;
-  let bestScore = -Infinity;
-  for (const card of hand) {
-    const after = scoreCase([...state.rival.case, card]);
-    let score = after.total - base.total;
-    if (card.ink === 'viridian' && base.total > yours) score += 1.5;
-    if (card.ink === 'ultramarine' && hand.length <= 2) score += 1;
-    if (card.ink === 'ochre') score += 0.5;
-    score -= card.value * 0.05;
-    if (score > bestScore) {
-      bestScore = score;
-      best = card;
-    }
+  // Behind, it wants the bell badly: the strongest card it holds, no banking.
+  if (behind && state.keeper.root <= 10) {
+    const best = hand[hand.length - 1];
+    return { card: best.card, bank: false };
   }
-  return best;
+
+  // Comfortably ahead, it banks its weakest Stone to make every later Stone bigger, if it has one.
+  if (ahead && canBank) {
+    const stone = hand.find((entry) => entry.card.cord === 'stone');
+    if (stone !== undefined && stone.power <= expect) return { card: stone.card, bank: true };
+  }
+
+  // Otherwise: the cheapest card that beats your expected card by a clear margin.
+  const enough = hand.find((entry) => entry.power > expect);
+  if (enough !== undefined) return { card: enough.card, bank: false };
+
+  // Nothing beats you: it throws its weakest card and keeps the strong ones for a bell it can win.
+  const weakest = hand[0];
+  return { card: weakest.card, bank: false };
 }
 
-/**
- * The Assessor's move: 'pull' or 'stage' with the card. It never cheats: the pull is only taken
- * when the lead is really there and the player's case can answer it.
- */
-export function decide(state) {
-  const intent = readIntent(state);
-  if (intent.kind === 'pull') return { kind: 'pull' };
-  return { kind: 'stage', card: intent.card };
-}
-
-/** A short line the duel log keeps when the Assessor acts. */
-export function intentLine(intent) {
-  if (intent.kind === 'pull') return `The Assessor means to pull at a lead of ${intent.need}.`;
-  return `The Assessor means to stage a card: it wants a lead of ${intent.need}.`;
+/** The one line the intent panel prints under its card, so its plan is readable before you answer. */
+export function intentLine(state) {
+  if (state.intent === null) return 'The Keeper is choosing.';
+  const expect = readYou(state);
+  if (state.intentBanked) return `It banks a Stone: ${state.keeper.bank} banked, +1 to every Stone it holds.`;
+  if (state.intent.cord === 'thorn') return `It means to pierce: a win here deals ${RULES.pierce} more.`;
+  if (state.intent.cord === 'reed') return `It means to ward: a loss here costs you ${RULES.ward} less.`;
+  if (state.intent.cord === 'lantern') return 'It means to draw: its hand grows after this bell.';
+  return `It reads you at about ${expect}.`;
 }
