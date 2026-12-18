@@ -26,6 +26,14 @@ function weakSet(duel) {
   return sorted.slice(0, 1);
 }
 
+/**
+ * The cover's pilot: it gives the first weighing away, then answers with its best pan. The frame then
+ * shows a real contest, both sides' marks on the beam, rather than a whitewash.
+ */
+function contestSet(duel) {
+  return duel.round === 1 ? weakSet(duel) : bestSet(duel);
+}
+
 /** Step the duel until its phase is no longer `phase`, or the step budget runs out. */
 function runUntil(duel, phase, budget) {
   let guard = 0;
@@ -51,19 +59,29 @@ function playRounds(duel, choose, rounds) {
   return guard;
 }
 
+/** Step `seconds` of the fixed clock, whatever phase the duel is in. */
+function advance(duel, seconds) {
+  const steps = Math.round(seconds / STEP);
+  for (let i = 0; i < steps; i += 1) stepDuel(duel, STEP);
+}
+
 /**
  * Set the duel to the named scene and return the screen to draw over it. `start` is the title, `play`
- * a live weighing two rounds in, `end` a finished assay the pilot won, `loss` one it lost.
+ * a weighing three rounds in, caught at the moment the beam has settled, `end` a finished assay the
+ * pilot won, `loss` one it lost.
  */
 export function stageShot(name, seed) {
   const duel = createDuel(seed);
   if (name === 'play') {
-    playRounds(duel, bestSet, 2);
-    if (duel.phase !== PHASE.over) {
-      runUntil(duel, duel.phase, 400);
+    playRounds(duel, contestSet, 3);
+    if (duel.phase === PHASE.over) return { screen: 'table', duel };
+    runUntil(duel, PHASE.intent, 2000);
+    if (duel.phase === PHASE.choose) {
       duel.laid = bestSet(duel);
-      duel.message = 'THE BEAM SETTLES';
+      commitWeigh(duel);
     }
+    // Past the beam's shove and into its settle, so the frame shows the weighing's own numbers.
+    advance(duel, 1.05);
     return { screen: 'table', duel };
   }
   if (name === 'end') {
