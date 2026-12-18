@@ -128,8 +128,13 @@ export function paintEnd(ctx, duel, won) {
   hist.forEach((h, i) => {
     const cx = ax + 22 + i * colW;
     write(ctx, String(h.round), cx + colW / 2 - 6, 442, { size: 12, colour: PALETTE.dim, align: 'center' });
-    write(ctx, h.held ? '—' : String(h.youTotal), cx + colW / 2 - 6, 476, { font: FONT.display, size: 24, colour: h.winner === 'you' ? PALETTE.gold : PALETTE.light, align: 'center', weight: '700' });
-    write(ctx, h.held ? '—' : String(h.vaneTotal), cx + colW / 2 - 6, 508, { font: FONT.display, size: 24, colour: h.winner === 'vane' ? PALETTE.water : PALETTE.dim, align: 'center' });
+    // A held round laid nothing, so it prints the word rather than two dashes a reader takes for missing data.
+    if (h.held) {
+      write(ctx, 'held', cx + colW / 2 - 6, 492, { size: 12, colour: PALETTE.dim, align: 'center', weight: '700' });
+    } else {
+      write(ctx, String(h.youTotal), cx + colW / 2 - 6, 476, { font: FONT.display, size: 24, colour: h.winner === 'you' ? PALETTE.gold : PALETTE.light, align: 'center', weight: '700' });
+      write(ctx, String(h.vaneTotal), cx + colW / 2 - 6, 508, { font: FONT.display, size: 24, colour: h.winner === 'vane' ? PALETTE.water : PALETTE.dim, align: 'center' });
+    }
     const barC = h.winner === 'you' ? PALETTE.gold : h.winner === 'vane' ? PALETTE.water : PALETTE.dim;
     ctx.fillStyle = barC;
     const bh = h.held ? 4 : 26;
