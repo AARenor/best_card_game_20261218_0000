@@ -569,7 +569,7 @@ export function paintTable(ctx, duel, time) {
 }
 
 /** A big headline, shrunk until it fits the stage, so no ending ever runs off the edge. */
-function headline(ctx, text, cx, y, size, fill, maxWidth) {
+function headline(ctx, text, cx, y, size, fill, maxWidth, rim) {
   ctx.save();
   ctx.textAlign = 'center';
   let px = size;
@@ -578,6 +578,11 @@ function headline(ctx, text, cx, y, size, fill, maxWidth) {
     if (ctx.measureText(text).width <= (maxWidth ?? VIEW.width - 120)) break;
   }
   ctx.font = `700 ${px}px "Trebuchet MS", "Segoe UI", sans-serif`;
+  // A dark rim first, drawn as eight offsets, so the bright face has an edge on any background.
+  ctx.fillStyle = rim ?? 'rgba(2, 7, 6, 0.9)';
+  for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3], [0, 3], [-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+    ctx.fillText(text, cx + dx, y + dy);
+  }
   ctx.fillStyle = fill;
   ctx.fillText(text, cx, y);
   ctx.restore();
@@ -657,13 +662,24 @@ export function paintEnd(ctx, duel, time) {
 
   smallCaps(ctx, win ? 'THE OFFICE CLOSES THE BOOK IN YOUR FAVOUR' : 'THE OFFICE CLOSES THE BOOK AGAINST YOU',
     640, 74, 19, win ? PALETTE.you : PALETTE.rival, 3.4, 'center');
+  // A dark plate behind the headline, so a bright gradient face still reads against the wall.
+  ctx.save();
+  const plate = ctx.createLinearGradient(0, 88, 0, 196);
+  plate.addColorStop(0, 'rgba(3, 8, 7, 0)');
+  plate.addColorStop(0.35, 'rgba(3, 8, 7, 0.72)');
+  plate.addColorStop(1, 'rgba(3, 8, 7, 0)');
+  ctx.fillStyle = plate;
+  ctx.fillRect(0, 88, VIEW.width, 108);
+  ctx.restore();
   const title = ctx.createLinearGradient(0, 96, 0, 180);
   if (win) {
-    title.addColorStop(0, '#d6fff2');
-    title.addColorStop(1, '#4fae86');
+    title.addColorStop(0, '#effffa');
+    title.addColorStop(0.55, '#9df0d2');
+    title.addColorStop(1, '#5fc39a');
   } else {
-    title.addColorStop(0, '#ffd9c6');
-    title.addColorStop(1, '#b6552f');
+    title.addColorStop(0, '#fff0e6');
+    title.addColorStop(0.55, '#f4b591');
+    title.addColorStop(1, '#d9774a');
   }
   headline(ctx, win ? 'THE ASSAY IS YOURS' : 'THE OFFICE KEEPS ITS GOLD', 640, 180, 86, title);
 
