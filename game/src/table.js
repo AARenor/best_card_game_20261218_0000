@@ -681,7 +681,14 @@ export function drawPrompt(ctx, state) {
     text = `${state.rivalName} lands its flight…`;
     color = PALETTE.rose;
   } else if (state.phase === PHASE.CLASH) {
-    text = 'The flights clash.';
+    const result = state.lastClash;
+    text = result === null || result === undefined
+      ? 'The flights clash.'
+      : result.winner === 'player'
+        ? `The flights clash. You win the round by ${result.margin}.`
+        : result.winner === 'rival'
+          ? `The flights clash. ${state.rivalName} wins the round by ${Math.abs(result.margin)}.`
+          : 'The flights clash. The round is even.';
     color = PALETTE.parchment;
   } else if (state.phase === PHASE.SETTLE) {
     text = 'The table is cleared.';

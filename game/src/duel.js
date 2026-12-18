@@ -145,8 +145,7 @@ export function passRound(state) {
   state.player.life -= RULES.passDamage;
   state.selected = [];
   refillHand(state, 'player');
-  const extra = Math.min(RULES.passDraw, state.player.hand.length);
-  logLine(state, `You pass. The Court takes ${RULES.passDamage} life for the tempo.`, 'bad');
+  logLine(state, `You pass. The Court takes ${RULES.passDamage} life for the tempo, and the pass draws ${RULES.passDraw} cards back.`, 'bad');
   floatNumber(state, 470, 250, `-${RULES.passDamage}`, '#ff6b5e');
   // The Court still flies: a pass is not a free round.
   beginRivalFlight(state);

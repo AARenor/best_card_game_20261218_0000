@@ -267,7 +267,19 @@ export function drawDefeat(ctx, state, time) {
     : result.winner === 'rival' && result.rivalCounters
       ? 'The counter wheel beat you: lead a suit that smothers theirs.'
       : 'More power wins the flight; Thorn pierces, Dew mends, Gloom drains.';
-  wrap(lesson, 760, ctx).forEach((line, i) => ctx.fillText(line, VIEW.width / 2, 590 + i * 22));
+  const lessonLines = wrap(lesson, 760, ctx);
+  lessonLines.forEach((line, i) => ctx.fillText(line, VIEW.width / 2, 590 + i * 22));
+
+  // The margin that decided the last flight, so the loss has a number on it.
+  if (result !== null) {
+    const margin = Math.abs(result.margin);
+    ctx.fillStyle = result.winner === 'player' ? PALETTE.gold : PALETTE.danger;
+    ctx.font = '700 15px Georgia, serif';
+    ctx.fillText(result.winner === null
+      ? 'The last flight was even: neither side gave ground.'
+      : `${result.winner === 'player' ? 'You' : 'The Court'} took the last flight by ${margin}.`,
+      VIEW.width / 2, 590 + lessonLines.length * 22 + 6);
+  }
 
   const pulse = 0.6 + 0.4 * Math.sin(time * 2.4);
   roundRect(ctx, VIEW.width / 2 - 200, 646, 400, 56, 12);

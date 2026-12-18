@@ -106,6 +106,12 @@ function click(x, y) {
   if (slot >= 0) {
     toggleCard(app.state, slot);
     say(`${app.state.selected.length} cards chosen.`);
+    return;
+  }
+  // Below the hand is the pass strip, so a mouse-only player can give up the round.
+  if (app.state.phase === PHASE.PICK && y > 780) {
+    passRound(app.state);
+    say('You pass the round.');
   }
 }
 
