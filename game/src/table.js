@@ -2,7 +2,7 @@
 // bars and the panels around the edges. It reads a duel state and paints it; it decides nothing.
 // Card positions come from `handLayout`, which the input layer uses too, so what is drawn is
 // exactly what is clickable.
-import { LAYOUT, PALETTE, SUIT_BY_KEY, SUITS, VIEW } from './config.js';
+import { COUNTER, LAYOUT, PALETTE, RULES, SUIT_BY_KEY, SUITS, VIEW } from './config.js';
 import { drawCard, drawCardBack, drawSigil, drawSuitChip, roundRect } from './cards.js';
 import { PHASE, selectionReadout } from './duel.js';
 
@@ -252,7 +252,7 @@ export function drawRivalFlight(ctx, state) {
   for (let i = 0; i < shown.length; i += 1) {
     // A landing card slides up and settles: its newest beat is lifted by the beat's own clock.
     const newest = landing && i === shown.length - 1;
-    const t = newest ? Math.min(1, state.phaseClock / (RULES_BEAT / 1000)) : 1;
+    const t = newest ? Math.min(1, state.phaseClock / (RULES.rivalBeatMs / 1000)) : 1;
     const lift = newest ? (1 - t) * 26 : 0;
     drawCard(ctx, shown[i], startX + i * (layout.w + gap), y + lift, layout.w, layout.h, { alpha: newest ? 0.45 + 0.55 * t : 1 });
   }
@@ -273,9 +273,6 @@ export function drawRivalFlight(ctx, state) {
   }
   ctx.restore();
 }
-
-/** The beat length, read from config at module load so the animation matches the duel's clock. */
-const RULES_BEAT = 700;
 
 /** The clash strip between the two flights: the two powers and the margin. */
 export function drawClashStrip(ctx, state) {
@@ -408,29 +405,47 @@ export function drawIntentPanel(ctx, state) {
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = PALETTE.parchment;
   ctx.font = '600 15px Georgia, serif';
-  const lines = wrap(state.intent, 232, ctx);
-  lines.slice(0, 4).forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 60 + i * 20));
+  const lines = wrap(state.intent, 240, ctx);
+  lines.slice(0, 3).forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 58 + i * 19));
 
+  // What its flight will cost you: the threat, named in the player's terms.
+  const threat = threatLine(state);
+  if (threat !== '') {
+    ctx.fillStyle = PALETTE.gold;
+    ctx.font = '700 10px Georgia, serif';
+    ctx.fillText('READ IT', area.x + 16, area.y + 124);
+    ctx.fillStyle = PALETTE.bone;
+    ctx.font = '600 12px Georgia, serif';
+    wrap(threat, 240, ctx).slice(0, 2).forEach((line, i) => ctx.fillText(line, area.x + 16, area.y + 141 + i * 15));
+  }
+
+  // Its suit tally, as four chips in a row with the count beside each: compact and readable.
   const tally = SUITS.map((suit) => ({ suit: suit.key, count: state.rival.hand.filter((card) => card.suit === suit.key).length }));
-  const top = Math.max(1, ...tally.map((entry) => entry.count));
   tally.forEach((entry, i) => {
-    const y = area.y + 142 + i * 17;
-    const suit = SUIT_BY_KEY[entry.suit];
-    drawSuitChip(ctx, entry.suit, area.x + 26, y, 7);
-    ctx.fillStyle = PALETTE.dim;
-    ctx.font = '600 11px Georgia, serif';
-    ctx.fillText(suit.name, area.x + 42, y + 4);
-    const barW = 118;
-    roundRect(ctx, area.x + 106, y - 4, barW, 8, 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fill();
-    if (entry.count > 0) {
-      roundRect(ctx, area.x + 106, y - 4, (barW * entry.count) / top, 8, 4);
-      ctx.fillStyle = suit.color;
-      ctx.fill();
-    }
+    const x = area.x + 26 + i * 62;
+    const y = area.y + 188;
+    drawSuitChip(ctx, entry.suit, x, y, 8);
+    ctx.fillStyle = entry.count > 0 ? PALETTE.parchment : PALETTE.dim;
+    ctx.font = '800 13px Georgia, serif';
+    ctx.fillText(String(entry.count), x + 14, y + 5);
   });
   ctx.restore();
+}
+
+/**
+ * The one sentence that makes the Court's plan counterable: which of your suits it smothers, and
+ * how much power its hand could still put on the table.
+ */
+export function threatLine(state) {
+  if (state.rival.hand.length === 0) return '';
+  const counts = new Map();
+  for (const card of state.rival.hand) counts.set(card.suit, (counts.get(card.suit) ?? 0) + 1);
+  const heaviest = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (heaviest === undefined) return '';
+  const suit = SUIT_BY_KEY[heaviest[0]];
+  const smothers = SUITS.find((entry) => COUNTER[entry.key] === heaviest[0]);
+  if (heaviest[1] < 2) return `Its hand is thin: ${state.rival.hand.length} cards left.`;
+  return `It hoards ${suit.name}, which smothers ${smothers?.name ?? 'nothing'}. Lead wide.`;
 }
 
 /** The key panel: the four suits, the counter wheel, and the combos, all printable at a glance. */
