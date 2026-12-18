@@ -1,123 +1,106 @@
-// The ingots themselves: how a deck is stamped, what a laid set weighs, and how the weighing reads
-// back to the table as a list of lines a player can follow ("PAIR OF ORE +3", "SLAG CUTS 2").
-import { ORES, RULES } from './config.js';
-import { shuffle } from './random.js';
+// The deck, and the one rule that turns cards into a pull: what a set of cards weighs once the suits
+// have had their say. Every card is a suit and a value from one to nine, and a pull is the values added
+// up plus the bonuses the suits print on the table's legend.
+import { RULES, SUITS } from './config.js';
 
-/** One stamped ingot: an ore, a weight 1..7 and an id so the painter can track it across frames. */
-export function makeCard(ore, value, id) {
-  const meta = ORES.find((entry) => entry.id === ore) ?? ORES[0];
-  return { id, ore: meta.id, name: meta.name, value, glyph: meta.glyph, light: meta.light, mid: meta.mid, deep: meta.deep };
-}
-
-/** The sixteen-ingot recipe both sides shuffle, stamped with running ids from `first`. */
-export function buildDeck(first) {
-  const cards = [];
-  let id = first;
-  for (const [ore, value] of RULES.deck) {
-    cards.push(makeCard(ore, value, id));
-    id += 1;
+/** A fresh deck: each of the four suits once per value, so forty cards, shuffled from the seed. */
+export function makeDeck(random) {
+  const deck = [];
+  for (const suit of SUITS) {
+    for (let value = 1; value <= RULES.cardMax; value += 1) deck.push({ suit: suit.key, value });
   }
-  return cards;
+  return random.shuffle(deck);
 }
 
-/** A shuffled deck for one side, from the duel's seeded generator. */
-export function dealDeck(random, first) {
-  return shuffle(random, buildDeck(first));
-}
-
-/** True when three or more values sit next to each other, whatever their ore. */
-function isRun(values) {
-  if (values.length < 2) return false;
-  const sorted = values.slice().sort((a, b) => a - b);
-  for (let i = 1; i < sorted.length; i += 1) {
-    if (sorted[i] !== sorted[i - 1] + 1) return false;
-  }
-  return sorted.length >= 3;
-}
-
-/** The ore that appears most often in a set, and how often, for the pair rule. */
-function mostOre(cards) {
-  const counts = new Map();
-  for (const card of cards) counts.set(card.ore, (counts.get(card.ore) ?? 0) + 1);
-  let best = { ore: '', count: 0 };
-  for (const [ore, count] of counts) if (count > best.count) best = { ore, count };
-  return best;
+/** A short name for a card the log can print: "IRON 7". */
+export function cardName(card) {
+  const suit = SUITS.find((s) => s.key === card.suit);
+  return `${suit === undefined ? '?' : suit.name} ${card.value}`;
 }
 
 /**
- * What a laid set weighs, before the other pan's slag: the sum of the ingots, the pair bonus when two
- * share an ore, the run bonus when three sit next to each other, and one extra weigh of your lightest
- * ingot for every FLUX in the set. `lines` is what the table prints under the pans.
+ * What a pull weighs: the plain sum, the pairs, the ladder, the lit trade and the salt that eats the
+ * other pull. The bonuses come back as lines, so the table can print the reason under the total instead
+ * of a bare number the player has to reverse-engineer.
  */
-export function weigh(cards) {
+export function weighPull(cards, litSuit) {
   const lines = [];
-  let total = 0;
-  for (const card of cards) total += card.value;
-  lines.push({ text: `INGOTS ${cards.map((card) => card.value).join(' + ')}`, add: cards.reduce((sum, card) => sum + card.value, 0) });
+  let plain = 0;
+  for (const card of cards) plain += card.value;
+  let total = plain;
+  if (cards.length === 0) return { total: 0, plain: 0, lines, salt: 0, draw: 0, moth: 0 };
 
-  const pair = mostOre(cards);
-  if (pair.count >= 2) {
-    total += RULES.pairBonus;
-    lines.push({ text: `PAIR OF ${pair.ore.toUpperCase()} +${RULES.pairBonus}`, add: RULES.pairBonus });
+  const bySuit = new Map();
+  for (const card of cards) bySuit.set(card.suit, (bySuit.get(card.suit) ?? 0) + 1);
+
+  // A matched pair of one suit: the smallest combination, and the one a new player finds first.
+  for (const [suit, count] of bySuit) {
+    if (count >= 2) {
+      const pair = suit === 'iron' ? RULES.pairBonus + RULES.ironPairExtra : RULES.pairBonus;
+      total += pair;
+      lines.push({ label: `${suit.toUpperCase()} pair`, amount: pair });
+    }
   }
 
-  const values = cards.map((card) => card.value);
-  if (isRun(values)) {
-    total += RULES.runBonus;
-    lines.push({ text: `RUN OF ${values.length} +${RULES.runBonus}`, add: RULES.runBonus });
+  // A ladder: two cards whose values touch. It pays whatever their suits are, so it is the combination
+  // that crosses the colour line.
+  const values = cards.map((c) => c.value).sort((a, b) => a - b);
+  for (let i = 1; i < values.length; i += 1) {
+    if (values[i] - values[i - 1] === 1) {
+      total += RULES.ladderBonus;
+      lines.push({ label: 'ladder', amount: RULES.ladderBonus });
+      break;
+    }
   }
 
-  const flux = cards.filter((card) => card.ore === 'flux').length;
-  if (flux > 0) {
-    const lightest = Math.min(...values);
-    total += lightest * flux;
-    lines.push({ text: `FLUX RE-WEIGHS ${lightest} x${flux} +${lightest * flux}`, add: lightest * flux });
+  // The lit suit: the well names one suit a round, and every card of it pays.
+  if (litSuit !== undefined) {
+    const lit = cards.filter((c) => c.suit === litSuit).length;
+    if (lit > 0) {
+      total += lit * RULES.litBonus;
+      lines.push({ label: `lit ${litSuit.toUpperCase()}`, amount: lit * RULES.litBonus });
+    }
   }
 
-  const slag = cards.filter((card) => card.ore === 'slag').length;
-  return { total, lines, pair: pair.count >= 2, run: isRun(values), flux, slag };
+  const salt = cards.filter((c) => c.suit === 'salt').length * RULES.saltCut;
+  const draw = cards.filter((c) => c.suit === 'reed').length;
+  const moth = cards.filter((c) => c.suit === 'moth').length;
+  return { total, plain, lines, salt, draw, moth };
 }
 
 /**
- * The whole round: both pans weighed, each side's slag cutting the other's pan, and the marks the
- * heavier pan banks. A level weighing banks nothing for anyone.
+ * The two pulls against each other. Vesper's pull is the two cards it laid, added up, plus the well's own
+ * tithe of two — it drinks from the well, so its number is simple and learnable: the lead it shows, the
+ * card in the wings, and two. The player's pull counts everything the legend prints: the pair, the ladder,
+ * the lit trade, SALT eating Vesper's total and MOTH reading its wings. Those extra trades are the only way
+ * past a heavier-looking pull, which is what makes a hand a decision.
  */
-export function settleRound(youCards, rivalCards, doubleRound, cap) {
-  const yours = weigh(youCards);
-  const theirs = weigh(rivalCards);
-  const yourTotal = Math.max(0, yours.total - RULES.slagCut * theirs.slag);
-  const rivalTotal = Math.max(0, theirs.total - RULES.slagCut * yours.slag);
-  const capNow = doubleRound ? cap + 3 : cap;
-  const gap = Math.abs(yourTotal - rivalTotal);
-  const marks = gap === 0 ? 0 : Math.min(capNow, Math.max(1, gap));
-  return {
-    yours,
-    theirs,
-    yourTotal,
-    rivalTotal,
-    marks,
-    winner: gap === 0 ? 'level' : yourTotal > rivalTotal ? 'you' : 'rival',
-    capNow,
-  };
+export function contestPull(yours, theirs, litSuit) {
+  const you = weighPull(yours, litSuit);
+  const vane = weighPull(theirs, litSuit);
+  const youTotal = you.total + you.moth * theirs.length - vane.salt;
+  const vaneTotal = vane.plain + RULES.wellTithe - you.salt;
+  return { you, vane, youTotal, vaneTotal, margin: youTotal - vaneTotal };
 }
 
-/** Every subset of `cards` of size 1..max, as arrays, cheapest first: the Factor's search space. */
-export function subsets(cards, max) {
-  const out = [];
-  const walk = (start, chosen) => {
-    if (chosen.length > 0) out.push(chosen.slice());
-    if (chosen.length >= max) return;
-    for (let i = start; i < cards.length; i += 1) {
-      chosen.push(cards[i]);
-      walk(i + 1, chosen);
-      chosen.pop();
+/** The floor and ceiling of Vesper's pull, from the lead it shows: what the player has to beat. */
+export function vaneRange(lead, hasHidden) {
+  const floor = lead + RULES.wellTithe;
+  const ceiling = hasHidden ? lead * 2 + RULES.wellTithe : floor;
+  return { floor, ceiling };
+}
+
+/** The best pull the player can make from their hand: what the hint line reads out before a choice. */
+export function bestPull(hand, litSuit) {
+  let best = { cards: [], total: 0 };
+  for (let i = 0; i < hand.length; i += 1) {
+    for (let j = i + 1; j < hand.length; j += 1) {
+      const cards = [hand[i], hand[j]];
+      const weighed = weighPull(cards, litSuit);
+      if (weighed.total > best.total) best = { cards, total: weighed.total };
     }
-  };
-  walk(0, []);
-  return out;
-}
-
-/** True when a set of ids is inside the hand (used to keep a plan honest after a draw). */
-export function idsInHand(ids, hand) {
-  return ids.every((id) => hand.some((card) => card.id === id));
+    const single = weighPull([hand[i]], litSuit);
+    if (single.total > best.total) best = { cards: [hand[i]], total: single.total };
+  }
+  return best;
 }

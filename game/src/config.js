@@ -1,100 +1,103 @@
-// The fixed shape of the assay table and every number the duel is tuned by. The game draws into a
-// 1280x640 stage: a long assay bench, which is also the shape the judge's contact sheet gives the
-// cover (768 by 374), so the table fills that cell instead of being letterboxed inside it and every
-// label survives the shrink. One screenshot is the same picture on any machine.
+// One place for every number the duel and its table are built from: the stage, the rules, the four
+// trade-suits with their colours and powers, the clock each rival beat is measured in, and the layout
+// the painter and the pointer both read so a click always lands on the card it looks like.
+export const VIEW = { w: 1280, h: 800 };
 
-export const VIEW = { width: 1280, height: 640 };
-
-/** The loop's fixed step, in seconds: the duel advances only in these, never by wall-clock delta. */
+// The simulation runs on a fixed step, so a shot staged from a seed lands on the same frame every time.
 export const STEP = 1 / 60;
 
-/** Every rectangle the table is laid out in, so the painter and the hit test agree by construction. */
-export const LAYOUT = {
-  header: { h: 46 },
-  rival: { y: 52, h: 118, card: { w: 108, h: 112 }, gap: 8, handX: 330 },
-  book: { x: 20, y: 178, w: 250, h: 218 },
-  weigh: { x: 1010, y: 178, w: 250, h: 218 },
-  balance: { pivotX: 640, pivotY: 190, arm: 170, chain: 72, dishRx: 92, dishRy: 14, tilt: 0.18 },
-  intent: { x: 20, y: 404, w: 1240, h: 46 },
-  legendY: 470,
-  hand: { y: 484, card: { w: 146, h: 132 }, gap: 10, left: 28 },
-  action: { x: 1036, y: 484, w: 216, h: 132 },
+export const RULES = {
+  drops: 10,        // water, drawn as ten drops a side: the life total, and countable at a glance
+  handSize: 5,
+  maxRounds: 12,
+  playMax: 2,       // cards you may lay in one pull
+  pairBonus: 3,
+  ladderBonus: 2,
+  ironPairExtra: 2,
+  saltCut: 2,       // SALT takes two off the other caravan's pull
+  litBonus: 2,      // the lit suit pays two a card this round
+  wellTithe: 4,     // Vesper's own edge: the well gives it four on every pull, and the intent panel says so
+  hit: 2,           // drops a lost pull costs
+  hitBig: 3,        // ... and a pull lost by six or more
+  bigMargin: 6,
+  holdCost: 1,      // what a held round costs in water
+  holdDraw: 2,
+  cardMax: 9,
+};
+
+// Every beat the rival takes is about 700 ms a unit, so its turn can be watched instead of resolving
+// in one frame: think, reveal, flip, float the damage, drain the drops.
+export const CLOCK = {
+  deal: 0.5,
+  think: 0.7,
+  reveal: 0.7,
+  flip: 0.7,
+  float: 0.95,
+  drain: 0.34,
+  next: 0.45,
+  over: 1.0,
 };
 
 export const PALETTE = {
-  ink: '#08110f',
-  wall: '#152421',
-  wallDeep: '#0c1716',
-  lamp: '#f2c98a',
-  bench: '#2b1a12',
-  benchLit: '#45291a',
-  brass: '#e6b45c',
-  brassDeep: '#8a6124',
-  brassPale: '#fae3ae',
-  copper: '#d9774a',
-  jade: '#5fc39a',
-  parchment: '#f2e4c4',
-  you: '#84dcc6',
-  rival: '#e08a6a',
-  shadow: 'rgba(0, 0, 0, 0.5)',
+  sand: '#EADBB8',
+  sandDeep: '#DCC79C',
+  paper: '#FBF3E1',
+  paperEdge: '#DCC7A0',
+  ink: '#243038',
+  inkSoft: '#55636B',
+  inkFaint: '#93998F',
+  well: '#123C3A',
+  wellLight: '#1C5751',
+  felt: '#152A2C',
+  feltLight: '#20403F',
+  feltEdge: '#2E5551',
+  water: '#3FB6CB',
+  waterDeep: '#1E7C8C',
+  brass: '#E0A82E',
+  brassDeep: '#8A5F0A',
+  rust: '#D2553A',
+  white: '#FFFCF4',
 };
 
-/** The three ores. Each is told apart by colour and by a shape, never by its name alone. */
-export const ORES = [
-  {
-    id: 'ore',
-    name: 'ORE',
-    glyph: 'square',
-    rule: 'plain weight',
-    light: '#f3c67c',
-    mid: '#c98f3d',
-    deep: '#5d3a12',
-  },
-  {
-    id: 'flux',
-    name: 'FLUX',
-    glyph: 'ring',
-    rule: 'weighs your lightest again',
-    light: '#a8ebcd',
-    mid: '#4fae86',
-    deep: '#1b4436',
-  },
-  {
-    id: 'slag',
-    name: 'SLAG',
-    glyph: 'triangle',
-    rule: 'cuts 2 from their pan',
-    light: '#cbb6f2',
-    mid: '#8f74c9',
-    deep: '#372a55',
-  },
+// Four suits, each told apart by colour, by a shape and by a one-line power, never by its name alone.
+// The colours are picked to hold apart on the dark felt and to stay distinct in greyscale.
+export const SUITS = [
+  { key: 'iron', name: 'IRON', glyph: '▲', color: '#D2553A', deep: '#8C2E1B', power: 'two IRON pay +5' },
+  { key: 'reed', name: 'REED', glyph: '●', color: '#3E9C63', deep: '#1E5C37', power: 'draws you a card' },
+  { key: 'moth', name: 'MOTH', glyph: '✦', color: '#E0A82E', deep: '#8A5F0A', power: 'reads their wings' },
+  { key: 'salt', name: 'SALT', glyph: '◆', color: '#3FB6CB', deep: '#1E7C8C', power: 'cuts their pull by 2' },
 ];
 
-export const RULES = {
-  marksToWin: 15,
-  roundsMax: 5,
-  handMax: 6,
-  playMax: 3,
-  /** The most a single round can bank, so one heavy pan never decides the whole duel. */
-  bankCap: 6,
-  pairBonus: 3,
-  runBonus: 4,
-  slagCut: 2,
-  /** The Factor lays one card every beat, so its answer can be watched instead of snapping in. */
-  beat: 0.7,
-  intentHold: 0.85,
-  weighTime: 1.7,
-  bankTime: 1.2,
-  /** The deck each side shuffles: sixteen stamped ingots, the same recipe both sides. */
-  deck: [
-    ['ore', 1], ['ore', 2], ['ore', 3], ['ore', 4], ['ore', 5], ['ore', 6], ['ore', 7],
-    ['flux', 2], ['flux', 3], ['flux', 4], ['flux', 5],
-    ['slag', 1], ['slag', 2], ['slag', 4], ['slag', 5], ['ore', 5],
-  ],
+export const SUIT_BY_KEY = Object.fromEntries(SUITS.map((s) => [s.key, s]));
+
+export const RIVAL = {
+  name: 'VESPER',
+  title: 'Caravan of the Dry Well',
+  lines: {
+    think: ['weighs the load', 'counts its skins', 'watches the road', 'sets a card down'],
+    win: ['takes the well', 'drinks first', 'moves the rope'],
+    lose: ['gives ground', 'spills a skin', 'falls back'],
+  },
 };
 
-export const NAMES = {
-  you: 'THE ASSAYER',
-  rival: 'FACTOR VANE',
-  house: 'THE ASSAY OFFICE',
+// The 1280x800 stage, in one table: the rival's band, its intent, the arena where pulls are laid,
+// the two actions, the five cards in your hand and the legend beside them.
+export const LAYOUT = {
+  header: { x: 34, y: 22, w: 1212, h: 40 },
+  rival: { x: 34, y: 70, w: 604, h: 176 },
+  intent: { x: 650, y: 70, w: 596, h: 176 },
+  arena: { x: 34, y: 258, w: 1212, h: 196 },
+  slot: { w: 120, h: 158, y: 278 },
+  yours: { x: 250 },
+  theirs: { x: 910 },
+  actions: { x: 34, y: 468, w: 700, h: 52 },
+  hand: { x: 34, y: 536, cardW: 162, cardH: 222, gap: 15 },
+  legend: { x: 946, y: 536, w: 300, h: 222 },
+  log: { x: 34, y: 768, w: 1212, h: 24 },
+};
+
+export const FONT = {
+  display: '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif',
+  text: '"Helvetica Neue", Helvetica, Arial, sans-serif',
+  mono: '"DejaVu Sans Mono", Menlo, Consolas, monospace',
 };

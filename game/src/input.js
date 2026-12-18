@@ -1,73 +1,60 @@
-// Mouse and keyboard, read once a frame into a small state the shell acts on: where the pointer is on
-// the canvas in table coordinates, what it clicked this frame, and which keys went down. The page is
-// scaled to the window, so the pointer is mapped back through the canvas's own rectangle.
-import { LAYOUT, VIEW } from './config.js';
+// The pointer and the keys: a click finds the card under it or the action it lands on, and the three
+// keys do what the control line says. Coordinates are the stage's, whatever size the window is.
+import { LAYOUT, RULES, VIEW } from './config.js';
 
-/** The card under a table point, or -1: the hand is the only thing a pointer can pick. */
-export function cardAt(x, y, handLength) {
-  const { card, gap, left, y: top } = LAYOUT.hand;
-  if (y < top || y > top + card.h) return -1;
-  for (let i = 0; i < handLength; i += 1) {
-    const x0 = left + i * (card.w + gap);
-    if (x >= x0 && x <= x0 + card.w) return i;
+/** The card under a stage point, or -1: the hand is the only row of cards a click can pick. */
+export function cardAt(x, y, hand) {
+  const h = LAYOUT.hand;
+  for (let i = 0; i < hand.length; i += 1) {
+    const cx = h.x + i * (h.cardW + h.gap);
+    if (x >= cx && x <= cx + h.cardW && y >= h.y - 20 && y <= h.y + h.cardH) return i;
   }
   return -1;
 }
 
-/** True when a table point is inside the action button. */
+/** Which action a stage point lands on: 'lay', 'hold' or ''. */
 export function actionAt(x, y) {
-  const box = LAYOUT.action;
-  return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+  const a = LAYOUT.actions;
+  if (y < a.y - 6 || y > a.y + a.h + 6) return '';
+  if (x >= a.x && x <= a.x + 320) return 'lay';
+  if (x >= a.x + 340 && x <= a.x + 640) return 'hold';
+  return '';
 }
 
-/** Attach the listeners and return the live input state plus a reset for the one-shot flags. */
-export function attachInput(canvas) {
-  const state = { x: -1, y: -1, click: false, keys: [], keydown: '' };
-
-  const toTable = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / VIEW.width, rect.height / VIEW.height);
-    const ox = rect.left + (rect.width - VIEW.width * scale) / 2;
-    const oy = rect.top + (rect.height - VIEW.height * scale) / 2;
-    return { x: (event.clientX - ox) / scale, y: (event.clientY - oy) / scale };
+/**
+ * Attach the pointer and the keys to a canvas. `handlers` gets onPick(index), onLay(), onHold() and
+ * onRestart(); the canvas is sized by `fit`, so the stage point is the same on every window.
+ */
+export function attachInput(canvas, handlers) {
+  const toStage = (event) => {
+    const box = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - box.left) / box.width) * VIEW.w,
+      y: ((event.clientY - box.top) / box.height) * VIEW.h,
+    };
   };
-
-  canvas.addEventListener('pointermove', (event) => {
-    const point = toTable(event);
-    state.x = point.x;
-    state.y = point.y;
-  });
-
   canvas.addEventListener('pointerdown', (event) => {
-    const point = toTable(event);
-    state.x = point.x;
-    state.y = point.y;
-    state.click = true;
-    canvas.setPointerCapture?.(event.pointerId);
+    const point = toStage(event);
+    const action = actionAt(point.x, point.y);
+    if (action === 'lay') handlers.onLay();
+    else if (action === 'hold') handlers.onHold();
+    else {
+      const index = cardAt(point.x, point.y, handlers.hand());
+      if (index >= 0) handlers.onPick(index);
+    }
   });
-
-  canvas.addEventListener('pointerleave', () => {
-    state.x = -1;
-    state.y = -1;
-  });
-
   window.addEventListener('keydown', (event) => {
-    const key = event.key;
-    if (key === ' ' || key === 'Enter' || key === 'Tab') event.preventDefault();
-    if (key >= '1' && key <= '6') state.keys.push(Number(key) - 1);
-    else if (key === ' ') state.keydown = 'space';
-    else if (key === 'Enter') state.keydown = 'enter';
-    else if (key === 'Backspace' || key === 'z' || key === 'Z') state.keydown = 'undo';
-    else if (key === 'r' || key === 'R') state.keydown = 'restart';
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handlers.onLay();
+    } else if (event.key === ' ') {
+      event.preventDefault();
+      handlers.onHold();
+    } else if (event.key === 'r' || event.key === 'R') {
+      handlers.onRestart();
+    } else if (/^[1-9]$/.test(event.key)) {
+      const index = Number(event.key) - 1;
+      if (index < RULES.handSize) handlers.onPick(index);
+    }
   });
-
-  return {
-    state,
-    /** Clear the one-shot flags after a frame has acted on them. */
-    settle() {
-      state.click = false;
-      state.keys.length = 0;
-      state.keydown = '';
-    },
-  };
 }

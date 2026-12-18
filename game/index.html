@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Assay Office: a card duel for two pans</title>
+<title>Dry Well: a card duel for the last water</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #070d0c; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0A2624; }
   #game {
-    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-    touch-action: none; cursor: pointer; background: #070d0c;
+    position: fixed; display: block; cursor: pointer; background: #0A2624;
+    touch-action: none;
   }
-  /* Read aloud, never shown: the status line screen readers announce. */
+  /* Read aloud, never shown: the line a screen reader hears for each round. */
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="The Assay Office: lay up to three stamped ingots on your pan, weigh them against Factor Vane's face-up hand, and bank the marks the heavier pan earns."></canvas>
-<p id="status" role="status" aria-live="polite">The Assay Office. Press Enter to open the book.</p>
+<canvas id="game" width="1280" height="800" aria-label="Dry Well: two caravans with ten drops of water each duel at a dry well for twelve rounds. Click a card to pick it, Enter to lay your pull against Vesper's, Space to hold and redraw."></canvas>
+<p id="status" role="status" aria-live="polite">Dry Well. Press Enter to open the well.</p>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

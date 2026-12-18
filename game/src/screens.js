@@ -1,169 +1,168 @@
-// The title and the two endings. The title is the mood and the how-to in one still; each ending is the
-// verdict, the final book and the one weighing that decided it. The judge's contact sheet draws each
-// ending at about 190 by 95 pixels, so an ending is built from three huge things only: the verdict,
-// the two marks, and the round that decided it.
-import { ORES, PALETTE, VIEW } from './config.js';
-import { glyph, line, paintRoom, smallCaps } from './brushes.js';
+// The title and the two endings. The title sets the well and the trade in one frame, with three of the
+// game's own cards laid out beneath it; the endings carry the final water count huge, a strip of every
+// round's two pulls so the result has a visible cause, and one line of the well's own talk.
+import { FONT, PALETTE, RIVAL, RULES, SUITS, VIEW } from './config.js';
+import { cardFace, dropRow, label, panel, roundRect, stamp, write } from './brushes.js';
 
-/** A big headline, shrunk until it fits the stage, with a dark rim so it reads on any wall. */
-function headline(ctx, text, cx, y, size, fill, maxWidth) {
+/** The well's dark water and its lamplight, shared by the title and the endings so the game reads as one place. */
+function backdrop(ctx) {
+  const g = ctx.createLinearGradient(0, 0, 0, VIEW.h);
+  g.addColorStop(0, PALETTE.well);
+  g.addColorStop(0.62, '#0E3230');
+  g.addColorStop(1, '#0A2624');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+
   ctx.save();
-  ctx.textAlign = 'center';
-  let px = size;
-  for (; px > 40; px -= 2) {
-    ctx.font = `700 ${px}px "Trebuchet MS", "Segoe UI", sans-serif`;
-    if (ctx.measureText(text).width <= (maxWidth ?? VIEW.width - 120)) break;
+  ctx.globalAlpha = 0.15;
+  ctx.strokeStyle = PALETTE.brass;
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 27; i += 1) {
+    const y = 30 + i * 30;
+    ctx.beginPath();
+    for (let x = 0; x <= VIEW.w; x += 32) {
+      const wob = Math.sin(x * 0.006 + i * 0.7) * 10;
+      if (x === 0) ctx.moveTo(x, y + wob);
+      else ctx.lineTo(x, y + wob);
+    }
+    ctx.stroke();
   }
-  ctx.font = `700 ${px}px "Trebuchet MS", "Segoe UI", sans-serif`;
-  ctx.fillStyle = 'rgba(2, 7, 6, 0.92)';
-  for (const [dx, dy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [3, -3], [-3, 3], [3, 3]]) {
-    ctx.fillText(text, cx + dx, y + dy);
-  }
-  ctx.fillStyle = fill;
-  ctx.fillText(text, cx, y);
   ctx.restore();
+
+  const glow = ctx.createRadialGradient(VIEW.w * 0.5, 330, 40, VIEW.w * 0.5, 380, 660);
+  glow.addColorStop(0, 'rgba(224,168,46,0.28)');
+  glow.addColorStop(1, 'rgba(224,168,46,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
 }
 
-/** The title screen: the office's sign, the wager, and the three ores with what each one does. */
-export function paintTitle(ctx, time) {
-  paintRoom(ctx, time, VIEW);
-  ctx.save();
-  const glow = ctx.createRadialGradient(640, 240, 30, 640, 240, 440);
-  glow.addColorStop(0, 'rgba(242, 201, 138, 0.20)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  ctx.restore();
+/** The title: name, premise, the four trades as chips, three of the deck's cards and the key that starts it. */
+export function paintTitle(ctx, seed) {
+  backdrop(ctx);
 
-  smallCaps(ctx, 'AN ASSAY DUEL FOR TWO PANS', 640, 64, 22, PALETTE.lamp, 4.2, 'center');
-  const title = ctx.createLinearGradient(0, 90, 0, 200);
-  title.addColorStop(0, '#fbe6b6');
-  title.addColorStop(1, '#c98f3d');
-  headline(ctx, 'THE ASSAY OFFICE', 640, 186, 108, title, 1160);
-  smallCaps(ctx, 'FIVE WEIGHINGS. FIFTEEN MARKS. ONE PAN RISES.', 640, 228, 22, PALETTE.parchment, 3.2, 'center');
-
-  const ores = [
-    { ore: ORES[0], text: 'PLAIN WEIGHT', sub: 'the number on the stamp' },
-    { ore: ORES[1], text: 'WEIGHS LIGHTEST TWICE', sub: 'your smallest ingot counts again' },
-    { ore: ORES[2], text: 'CUTS THEIR PAN BY 2', sub: 'slag drags the other pan down' },
-  ];
-  ores.forEach((entry, index) => {
-    const x = 250 + index * 260;
-    ctx.save();
-    ctx.fillStyle = 'rgba(10, 18, 16, 0.82)';
-    ctx.strokeStyle = entry.ore.mid;
-    ctx.lineWidth = 2;
-    ctx.fillRect(x - 114, 266, 228, 146);
-    ctx.strokeRect(x - 114, 266, 228, 146);
-    ctx.restore();
-    glyph(ctx, entry.ore.glyph, x, 308, 30, entry.ore.light);
-    smallCaps(ctx, entry.ore.name, x, 350, 25, entry.ore.light, 3, 'center');
-    smallCaps(ctx, entry.text, x, 377, 16, PALETTE.parchment, 1.4, 'center');
-    line(ctx, entry.sub, x, 398, 15, 'rgba(242,228,196,0.64)', 400, 'center');
+  write(ctx, 'DRY WELL', VIEW.w * 0.5, 148, 104, PALETTE.sand, {
+    weight: '700', font: FONT.display, align: 'center', spacing: 12,
+  });
+  write(ctx, 'a card duel for the last water', VIEW.w * 0.5, 196, 26, PALETTE.brass, {
+    weight: '600', font: FONT.display, align: 'center', spacing: 3,
   });
 
-  smallCaps(ctx, 'PAIR +3     RUN OF THREE +4     DOUBLE WEIGHING PAYS +3', 640, 450, 20, PALETTE.brassPale, 2.2, 'center');
-  smallCaps(ctx, 'CLICK OR 1-6 TO LAY AN INGOT   ·   SPACE TO WEIGH   ·   ENTER TO OPEN THE BOOK',
-    640, 484, 17, 'rgba(242,228,196,0.68)', 1.8, 'center');
+  panel(ctx, 220, 222, 840, 112, 14, 'rgba(251,243,225,0.96)', 'rgba(224,168,46,0.5)');
+  write(ctx, 'Two caravans, ten drops of water each, twelve rounds at a dry well.', VIEW.w * 0.5, 258, 23, PALETTE.ink, {
+    weight: '700', font: FONT.display, align: 'center',
+  });
+  write(ctx, `${RIVAL.name} shows one card and keeps one in the wings. Beat its pull to spill its water,`, VIEW.w * 0.5, 292, 16, PALETTE.inkSoft, {
+    weight: '600', align: 'center',
+  });
+  write(ctx, 'hold a round to redraw, and be the one still drinking when the well runs dry.', VIEW.w * 0.5, 316, 16, PALETTE.inkSoft, {
+    weight: '600', align: 'center',
+  });
 
-  const pulse = 0.55 + Math.sin(time * 3) * 0.45;
-  ctx.save();
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = 'rgba(230, 180, 92, 0.18)';
-  ctx.strokeStyle = PALETTE.brass;
-  ctx.lineWidth = 2.4;
-  ctx.fillRect(452, 508, 376, 62);
-  ctx.strokeRect(452, 508, 376, 62);
-  ctx.restore();
-  smallCaps(ctx, 'PRESS ENTER TO WEIGH', 640, 548, 27, PALETTE.brassPale, 3, 'center');
+  const chipW = 190;
+  const totalW = chipW * SUITS.length + 16 * (SUITS.length - 1);
+  for (let i = 0; i < SUITS.length; i += 1) {
+    const suit = SUITS[i];
+    const x = (VIEW.w - totalW) / 2 + i * (chipW + 16);
+    roundRect(ctx, x, 350, chipW, 62, 10);
+    ctx.fillStyle = suit.color;
+    ctx.fill();
+    write(ctx, suit.glyph, x + 22, 386, 26, PALETTE.white, { weight: '700', align: 'center', baseline: 'middle' });
+    write(ctx, suit.name, x + 42, 380, 17, PALETTE.white, { weight: '800', spacing: 1.4 });
+    write(ctx, suit.power, x + 42, 398, 12.5, 'rgba(20,34,36,0.82)', { weight: '700' });
+  }
 
-  smallCaps(ctx, 'FACTOR VANE LAYS ITS CARDS FACE UP, AND SAYS WHAT IT WILL DO.', 640, 602, 16, 'rgba(242,228,196,0.52)', 1.8, 'center');
+  const sample = [
+    { suit: 'iron', value: 8 },
+    { suit: 'moth', value: 7 },
+    { suit: 'salt', value: 5 },
+  ];
+  const cardW = 108;
+  const cardH = 150;
+  const rowW = cardW * sample.length + 22 * (sample.length - 1);
+  for (let i = 0; i < sample.length; i += 1) {
+    cardFace(ctx, sample[i], (VIEW.w - rowW) / 2 + i * (cardW + 22), 428, cardW, cardH, { power: false });
+  }
+  write(ctx, 'PAIR two of a trade  ·  LADDER values that touch  ·  the lit trade pays +2 a card', VIEW.w * 0.5, 600, 14, 'rgba(234,219,184,0.78)', {
+    weight: '600', align: 'center', spacing: 0.6,
+  });
+
+  roundRect(ctx, VIEW.w * 0.5 - 176, 618, 352, 54, 12);
+  ctx.fillStyle = PALETTE.brass;
+  ctx.fill();
+  write(ctx, 'PRESS ENTER TO OPEN THE WELL', VIEW.w * 0.5, 653, 17, PALETTE.well, {
+    weight: '800', align: 'center', spacing: 1.2,
+  });
+
+  write(ctx, 'click a card · Enter to lay · Space to hold · R to restart', VIEW.w * 0.5, 700, 13, 'rgba(234,219,184,0.72)', {
+    weight: '600', align: 'center', spacing: 1,
+  });
+  write(ctx, `well ${seed}`, VIEW.w * 0.5, 728, 11.5, 'rgba(234,219,184,0.45)', {
+    weight: '600', align: 'center', font: FONT.mono,
+  });
 }
 
-/** The closing screen: a win or a loss, the final book, and the one weighing that decided it. */
-export function paintEnd(ctx, duel, time) {
-  paintRoom(ctx, time, VIEW);
-  const win = duel.winner === 'you';
-  ctx.save();
-  ctx.fillStyle = win ? 'rgba(95, 195, 154, 0.12)' : 'rgba(217, 119, 74, 0.15)';
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  const glow = ctx.createRadialGradient(640, 210, 40, 640, 210, 540);
-  glow.addColorStop(0, win ? 'rgba(132, 220, 198, 0.28)' : 'rgba(224, 138, 106, 0.26)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  ctx.restore();
+/** One ending, shared by the win and the loss so the two read as the same ritual, differently lit. */
+export function paintEnd(ctx, duel, won) {
+  backdrop(ctx);
+  const accent = won ? PALETTE.water : PALETTE.rust;
+  const title = won ? 'THE WELL IS YOURS' : 'THE WELL RUNS DRY';
+  const line = won
+    ? 'Vesper ropes off its skins and leaves you the water.'
+    : 'Vesper drinks first, and your caravan moves on dry.';
 
-  // A dark plate behind the headline, so a bright gradient face still reads against the wall.
-  ctx.save();
-  const plate = ctx.createLinearGradient(0, 60, 0, 200);
-  plate.addColorStop(0, 'rgba(3, 8, 7, 0)');
-  plate.addColorStop(0.30, 'rgba(3, 8, 7, 0.80)');
-  plate.addColorStop(1, 'rgba(3, 8, 7, 0)');
-  ctx.fillStyle = plate;
-  ctx.fillRect(0, 60, VIEW.width, 140);
-  ctx.restore();
+  write(ctx, title, VIEW.w * 0.5, 132, 58, accent, {
+    weight: '700', font: FONT.display, align: 'center', spacing: 5,
+  });
+  write(ctx, line, VIEW.w * 0.5, 166, 18, 'rgba(234,219,184,0.88)', { weight: '600', align: 'center' });
 
-  smallCaps(ctx, win ? 'THE OFFICE CLOSES THE BOOK IN YOUR FAVOUR' : 'THE OFFICE CLOSES THE BOOK AGAINST YOU',
-    640, 62, 20, win ? PALETTE.you : PALETTE.rival, 3.4, 'center');
+  panel(ctx, 240, 192, 800, 128, 14, 'rgba(251,243,225,0.96)', 'rgba(224,168,46,0.45)');
+  write(ctx, 'YOU', 276, 222, 14, PALETTE.inkSoft, { weight: '800', spacing: 2 });
+  write(ctx, `${duel.you.drops}`, 276, 280, 58, PALETTE.waterDeep, { weight: '800', font: FONT.display, baseline: 'middle' });
+  dropRow(ctx, 276, 304, duel.you.drops, RULES.drops, 5);
+  write(ctx, 'WATER LEFT', 344, 280, 12, PALETTE.inkSoft, { weight: '700', baseline: 'middle' });
 
-  const title = ctx.createLinearGradient(0, 90, 0, 186);
-  if (win) {
-    title.addColorStop(0, '#f2fffb');
-    title.addColorStop(0.5, '#9df0d2');
-    title.addColorStop(1, '#5fc39a');
-  } else {
-    title.addColorStop(0, '#fff4ec');
-    title.addColorStop(0.5, '#f4b591');
-    title.addColorStop(1, '#d9774a');
+  write(ctx, RIVAL.name, 662, 222, 14, PALETTE.inkSoft, { weight: '800', spacing: 2 });
+  write(ctx, `${duel.vane.drops}`, 662, 280, 58, PALETTE.rust, { weight: '800', font: FONT.display, baseline: 'middle' });
+  dropRow(ctx, 662, 304, duel.vane.drops, RULES.drops, 5);
+  write(ctx, 'WATER LEFT', 730, 280, 12, PALETTE.inkSoft, { weight: '700', baseline: 'middle' });
+
+  stamp(ctx, `DECIDED IN ROUND ${duel.round} OF ${RULES.maxRounds}`, 566, 350, 14, PALETTE.well, PALETTE.white);
+
+  // The whole duel as a strip: every round's two pulls and who took it, so the ending has a visible cause.
+  const strip = duel.history;
+  if (strip.length > 0) {
+    panel(ctx, 120, 378, 1040, 166, 12, 'rgba(18,60,58,0.9)', 'rgba(224,168,46,0.35)');
+    label(ctx, 'ROUND BY ROUND', 144, 404, 12, 'rgba(234,219,184,0.72)');
+    const colW = Math.min(104, Math.floor(920 / strip.length));
+    const startX = 144;
+    for (let i = 0; i < strip.length; i += 1) {
+      const r = strip[i];
+      const x = startX + i * colW;
+      const mineWins = r.you > r.vane;
+      const level = r.you === r.vane;
+      write(ctx, `${i + 1}`, x, 430, 13, 'rgba(234,219,184,0.6)', { weight: '800', font: FONT.mono });
+      write(ctx, `${r.you}`, x, 466, 30, mineWins ? PALETTE.water : level ? 'rgba(234,219,184,0.8)' : 'rgba(234,219,184,0.55)', {
+        weight: '800', font: FONT.display,
+      });
+      write(ctx, `${r.vane}`, x, 498, 22, mineWins ? 'rgba(234,219,184,0.5)' : level ? 'rgba(234,219,184,0.8)' : PALETTE.rust, {
+        weight: '700', font: FONT.display,
+      });
+      ctx.fillStyle = mineWins ? PALETTE.water : level ? 'rgba(234,219,184,0.4)' : PALETTE.rust;
+      ctx.fillRect(x, 508, colW - 22, 5);
+    }
+    write(ctx, 'YOU', 144, 532, 11, PALETTE.water, { weight: '800', spacing: 1.6 });
+    write(ctx, `${RIVAL.name}`, 190, 532, 11, PALETTE.rust, { weight: '800', spacing: 1.6 });
+    write(ctx, `${strip.filter((r) => r.you > r.vane).length} rounds to you`, 1100, 532, 11, 'rgba(234,219,184,0.6)', {
+      weight: '700', align: 'right', spacing: 0.6,
+    });
   }
-  headline(ctx, win ? 'THE ASSAY IS YOURS' : 'THE OFFICE KEEPS ITS GOLD', 640, 172, 104, title);
 
-  // The two marks, side by side and enormous: the one comparison an ending has to make. A dark
-  // plate under them keeps the pair clear of the lamp's glow behind.
-  ctx.save();
-  ctx.fillStyle = 'rgba(3, 9, 8, 0.80)';
-  ctx.fillRect(240, 210, 800, 158);
-  ctx.strokeStyle = win ? 'rgba(132,220,198,0.40)' : 'rgba(224,138,106,0.40)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(240, 210, 800, 158);
-  ctx.restore();
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = `700 112px "Trebuchet MS", "Segoe UI", sans-serif`;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-  for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) {
-    ctx.fillText(String(duel.marks.you), 426 + dx, 316 + dy);
-    ctx.fillText(String(duel.marks.rival), 850 + dx, 316 + dy);
-  }
-  ctx.fillStyle = '#d8fff2';
-  ctx.fillText(String(duel.marks.you), 426, 316);
-  ctx.fillStyle = '#ffd3bb';
-  ctx.fillText(String(duel.marks.rival), 850, 316);
-  ctx.font = `700 52px "Trebuchet MS", "Segoe UI", sans-serif`;
-  ctx.fillStyle = 'rgba(242,228,196,0.62)';
-  ctx.fillText('TO', 640, 308);
-  ctx.restore();
+  roundRect(ctx, VIEW.w * 0.5 - 160, 566, 320, 50, 10);
+  ctx.fillStyle = PALETTE.brass;
+  ctx.fill();
+  write(ctx, 'PRESS R TO PLAY AGAIN', VIEW.w * 0.5, 599, 17, PALETTE.well, { weight: '800', align: 'center', spacing: 1.2 });
 
-  smallCaps(ctx, 'YOUR MARKS', 426, 352, 18, 'rgba(242,228,196,0.66)', 2.4, 'center');
-  smallCaps(ctx, 'VANE MARKS', 850, 352, 18, 'rgba(242,228,196,0.66)', 2.4, 'center');
-
-  const last = duel.roundMarks[duel.roundMarks.length - 1];
-  const decisive = last === undefined
-    ? 'No round was weighed.'
-    : `ROUND ${last.round}: ${last.winner === 'you' ? 'your pan' : last.winner === 'rival' ? "Vane's pan" : 'neither pan'} took ${last.marks} mark${last.marks === 1 ? '' : 's'}.`;
-  line(ctx, decisive, 640, 402, 27, PALETTE.parchment, 500, 'center');
-
-  const pulse = 0.6 + Math.sin(time * 3) * 0.4;
-  ctx.save();
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = 'rgba(230, 180, 92, 0.16)';
-  ctx.strokeStyle = PALETTE.brass;
-  ctx.lineWidth = 2.2;
-  ctx.fillRect(452, 448, 376, 60);
-  ctx.strokeRect(452, 448, 376, 60);
-  ctx.restore();
-  smallCaps(ctx, 'PRESS ENTER TO DEAL AGAIN', 640, 487, 25, PALETTE.brassPale, 2.6, 'center');
-  smallCaps(ctx, `SEED ${duel.seed}  ·  ${duel.round} ROUNDS WEIGHED`, 640, 546, 17, 'rgba(242,228,196,0.52)', 1.8, 'center');
+  write(ctx, 'the well remembers every pull', VIEW.w * 0.5, 660, 12.5, 'rgba(234,219,184,0.42)', {
+    weight: '600', align: 'center', spacing: 0.8,
+  });
 }

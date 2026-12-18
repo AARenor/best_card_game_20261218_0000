@@ -1,281 +1,259 @@
-// The duel itself: one deal, one committed plan from the Factor, the Assayer's answer, the weighing,
-// and the marks it banks. Every phase advances on the fixed step, and every beat is long enough to
-// watch, so the Factor's turn can be read instead of resolving in a single frame.
-import { RULES } from './config.js';
-import { dealDeck, settleRound } from './cards.js';
-import { describePlan, planPlay, readPan, verdictLine } from './factor.js';
+// The duel itself: two caravans, ten drops of water each, twelve rounds at a dry well. Vane commits two
+// cards a round, one face up and one hidden, and the player answers with up to two of their own or holds
+// to redraw. Every rival beat runs on a clock so its turn is watched, not resolved in a single frame.
+import { CLOCK, RULES, SUITS } from './config.js';
+import { contestPull, makeDeck, weighPull } from './cards.js';
 import { makeRandom } from './random.js';
 
 export const PHASE = {
-  deal: 'deal',
-  intent: 'intent',
   choose: 'choose',
-  weigh: 'weigh',
-  bank: 'bank',
+  reveal: 'reveal',
+  flip: 'flip',
+  float: 'float',
+  drain: 'drain',
+  next: 'next',
   over: 'over',
 };
 
-/** How long each phase holds, in seconds of the fixed step. */
-const HOLD = {
-  deal: 0.85,
-  weigh: RULES.weighTime,
-  bank: RULES.bankTime,
-};
+export const SCREEN = { title: 'title', table: 'table', win: 'win', lose: 'lose' };
 
-/** A fresh duel for one seed: both decks shuffled, both hands drawn, the office's marks at zero. */
+let uid = 0;
+const stamp = (card) => ({ ...card, id: (uid += 1) });
+
+/** Deal `count` cards off a side's deck, reshuffling its discard in when the deck runs dry. */
+function draw(state, count, random) {
+  const drawn = [];
+  for (let i = 0; i < count; i += 1) {
+    if (state.deck.length === 0) {
+      if (state.discard.length === 0) break;
+      state.deck = random.shuffle(state.discard);
+      state.discard = [];
+    }
+    drawn.push(stamp(state.deck.pop()));
+  }
+  state.hand.push(...drawn);
+  return drawn;
+}
+
+/** The suit the well lights this round: every card of it pays two more. */
+function lightSuit(random, last) {
+  let pick = random.pick(SUITS).key;
+  if (pick === last) pick = random.pick(SUITS).key;
+  return pick;
+}
+
+/**
+ * Vesper's commitment: it shows its strongest card and keeps its next in the wings, so the player knows
+ * the floor exactly and the ceiling by inference. It counts plain weight plus the lit trade and a pair of
+ * one suit, and it never uses the ladder, SALT or MOTH — those three are the player's alone, which is what
+ * makes a held round and a cross-suit ladder the way past a heavier-looking pull.
+ */
+function vaneCommit(duel) {
+  const order = duel.vane.hand.slice().sort((a, b) => b.value - a.value || a.suit.localeCompare(b.suit));
+  let best = order.slice(0, 2);
+  let bestTotal = -1;
+  for (let i = 0; i < duel.vane.hand.length; i += 1) {
+    for (let j = i + 1; j < duel.vane.hand.length; j += 1) {
+      const pair = [duel.vane.hand[i], duel.vane.hand[j]];
+      const total = pair[0].value + pair[1].value + (pair[0].suit === pair[1].suit ? RULES.pairBonus : 0)
+        + pair.filter((c) => c.suit === duel.litSuit).length * RULES.litBonus;
+      if (total > bestTotal) {
+        bestTotal = total;
+        best = pair;
+      }
+    }
+  }
+  const laid = best.slice().sort((a, b) => b.value - a.value);
+  for (const card of laid) {
+    duel.vane.hand = duel.vane.hand.filter((c) => c.id !== card.id);
+  }
+  duel.vane.laid = laid;
+  return laid;
+}
+
+/** A fresh duel, dealt from `seed`, sitting in the player's first choice. */
 export function createDuel(seed) {
   const random = makeRandom(seed);
   const duel = {
     seed,
     random,
     round: 1,
-    marks: { you: 0, rival: 0 },
-    phase: PHASE.deal,
-    phaseTime: 0,
-    hand: [],
-    deck: [],
-    vaneHand: [],
-    vaneDeck: [],
-    laid: [],
-    vaneLaid: [],
-    vanePlan: [],
-    vaneSaid: '',
-    vaneRead: '',
-    result: null,
+    litSuit: lightSuit(random, undefined),
+    screen: SCREEN.table,
+    phase: PHASE.choose,
+    timer: 0,
+    you: { drops: RULES.drops, deck: makeDeck(random), hand: [], discard: [], laid: [] },
+    vane: { drops: RULES.drops, deck: makeDeck(random), hand: [], discard: [], laid: [] },
+    selected: [],
+    floaters: [],
     log: [],
-    roundMarks: [],
-    doubleRound: false,
-    revealed: 0,
-    lastBank: null,
-    hovered: -1,
-    message: 'THE OFFICE OPENS THE BOOK',
-    winner: null,
+    history: [],
+    result: null,
+    held: false,
+    revealed: false,
+    drained: 0,
+    pulse: 0,
   };
-  duel.deck = dealDeck(random, 100);
-  duel.vaneDeck = dealDeck(random, 400);
-  duel.hand = duel.deck.splice(0, RULES.handMax);
-  duel.vaneHand = duel.vaneDeck.splice(0, RULES.handMax);
-  duel.doubleRound = random() < 0.34;
+  draw(duel.you, RULES.handSize, random);
+  draw(duel.vane, RULES.handSize, random);
+  vaneCommit(duel);
+  duel.log.push(`Round 1. The well lights ${duel.litSuit.toUpperCase()}.`);
   return duel;
 }
 
-/** True while the player may still lay or lift an ingot. */
-export function canChoose(duel) {
-  return duel.phase === PHASE.choose;
+/** Add a card to the pull, or take it out again. Never more than the rule allows. */
+export function toggleCard(duel, cardId) {
+  if (duel.phase !== PHASE.choose) return;
+  const already = duel.selected.indexOf(cardId);
+  if (already >= 0) {
+    duel.selected.splice(already, 1);
+    return;
+  }
+  if (duel.selected.length >= RULES.playMax) duel.selected.shift();
+  duel.selected.push(cardId);
 }
 
-/** Lay or lift the ingot at `index` of the hand. The pan holds three, and no more. */
-export function toggleCard(duel, index) {
-  if (!canChoose(duel)) return false;
-  const card = duel.hand[index];
-  if (card === undefined) return false;
-  const at = duel.laid.findIndex((held) => held.id === card.id);
-  if (at >= 0) {
-    duel.laid.splice(at, 1);
-    return true;
-  }
-  if (duel.laid.length >= RULES.playMax) {
-    duel.message = 'THE PAN HOLDS THREE';
-    return false;
-  }
-  duel.laid.push(card);
+/** The cards the player has picked, in hand order. */
+export function selectedCards(duel) {
+  return duel.you.hand.filter((c) => duel.selected.includes(c.id));
+}
+
+/** Lay the picked cards: the duel moves to the reveal and Vane's turn begins on its clock. */
+export function layPull(duel) {
+  if (duel.phase !== PHASE.choose) return false;
+  const cards = selectedCards(duel);
+  if (cards.length === 0) return false;
+  duel.you.laid = cards;
+  duel.you.hand = duel.you.hand.filter((c) => !duel.selected.includes(c.id));
+  duel.selected = [];
+  duel.held = false;
+  duel.phase = PHASE.reveal;
+  duel.timer = 0;
+  duel.log.push(`You lay ${cards.map((c) => `${c.suit.toUpperCase()} ${c.value}`).join(' and ')}.`);
   return true;
 }
 
-/** Lay the heaviest ingots the pan will hold, for the shot scenes and a hurried player. */
-export function layBest(duel) {
-  if (!canChoose(duel)) return;
-  duel.laid = [];
-  const sorted = duel.hand.slice().sort((a, b) => b.value - a.value);
-  for (const card of sorted.slice(0, RULES.playMax)) duel.laid.push(card);
+/** Hold the round: pay a drop, throw nothing, and draw two. Vane keeps its commitment for the next round. */
+export function holdRound(duel) {
+  if (duel.phase !== PHASE.choose) return false;
+  if (duel.you.drops <= RULES.holdCost) return false;
+  duel.you.drops -= RULES.holdCost;
+  duel.you.laid = [];
+  duel.selected = [];
+  duel.held = true;
+  const drawn = draw(duel.you, RULES.holdDraw, duel.random);
+  duel.floaters.push({ side: 'you', text: `−${RULES.holdCost}`, life: 1.4, kind: 'loss' });
+  duel.log.push(`You hold and draw ${drawn.length}.`);
+  duel.phase = PHASE.reveal;
+  duel.timer = 0;
+  return true;
 }
 
-/** Commit the weighing: the pan is locked and the beam starts to move. */
-export function commitWeigh(duel) {
-  if (!canChoose(duel)) return;
-  if (duel.laid.length === 0) {
-    duel.message = 'LAY AT LEAST ONE INGOT';
+/** One pull against the other, once both sides have laid. */
+function settle(duel) {
+  const outcome = contestPull(duel.you.laid, duel.vane.laid, duel.litSuit);
+  duel.result = outcome;
+  const lost = duel.held ? 0 : outcome.margin < 0 ? (outcome.margin <= -RULES.bigMargin ? RULES.hitBig : RULES.hit) : 0;
+  const won = duel.held ? 0 : outcome.margin > 0 ? (outcome.margin >= RULES.bigMargin ? RULES.hitBig : RULES.hit) : 0;
+  duel.result.vaneLost = won;
+  duel.result.youLost = lost;
+  duel.history.push({ round: duel.round, you: outcome.youTotal, vane: outcome.vaneTotal, held: duel.held });
+  if (duel.held) {
+    duel.log.push('Held: no pull, no damage, two fresh cards.');
+  } else if (outcome.margin > 0) {
+    duel.log.push(`Your ${outcome.youTotal} beats ${outcome.vaneTotal}: Vane spills ${won}.`);
+  } else if (outcome.margin < 0) {
+    duel.log.push(`Vane's ${outcome.vaneTotal} beats your ${outcome.youTotal}: you spill ${lost}.`);
+  } else {
+    duel.log.push(`Level at ${outcome.youTotal}. Nobody drinks.`);
+  }
+}
+
+/** Move the drawn damage into the water, a drop at a time, so the bulbs go out one by one. */
+function drainStep(duel) {
+  const target = duel.result === null ? 0 : duel.result.vaneLost;
+  const take = duel.result === null ? 0 : duel.result.youLost;
+  if (duel.drained < target) {
+    duel.vane.drops = Math.max(0, duel.vane.drops - 1);
+    duel.drained += 1;
+    duel.pulse = 1;
+  } else if (duel.drained - target < take) {
+    duel.you.drops = Math.max(0, duel.you.drops - 1);
+    duel.drained += 1;
+    duel.pulse = 1;
+  }
+}
+
+/** Refill both hands to five and light the next suit, or close the duel. */
+function nextRound(duel) {
+  duel.vane.discard.push(...duel.vane.laid);
+  duel.you.discard.push(...duel.you.laid);
+  duel.vane.laid = [];
+  duel.you.laid = [];
+  if (duel.you.drops <= 0 || duel.vane.drops <= 0 || duel.round >= RULES.maxRounds) {
+    duel.phase = PHASE.over;
+    duel.timer = 0;
+    duel.screen = duel.vane.drops <= 0 && duel.you.drops > 0 ? SCREEN.win
+      : duel.you.drops <= 0 && duel.vane.drops > 0 ? SCREEN.lose
+        : duel.you.drops >= duel.vane.drops ? SCREEN.win : SCREEN.lose;
     return;
   }
-  duel.phase = PHASE.weigh;
-  duel.phaseTime = 0;
-  duel.result = settleRound(duel.laid, duel.vaneLaid, duel.doubleRound, RULES.bankCap);
-  duel.message = 'THE BEAM SETTLES';
-}
-
-/** The Factor's plan for this round, committed face up before the Assayer answers it. */
-function commitPlan(duel) {
-  const lead = duel.marks.rival - duel.marks.you;
-  duel.vanePlan = planPlay(duel.vaneHand, duel.doubleRound, RULES.bankCap, duel.random, lead);
-  duel.vaneSaid = describePlan(duel.vanePlan, duel.doubleRound, RULES.bankCap);
-  duel.vaneRead = readPan([]);
-  duel.revealed = 0;
-  duel.phase = PHASE.intent;
-  duel.phaseTime = 0;
-  duel.message = duel.doubleRound ? 'DOUBLE WEIGHING. VANE COMMITS' : 'FACTOR VANE COMMITS';
-}
-
-/** Take one card off the Factor's committed plan and lay it, one beat at a time. */
-function layOneBeat(duel) {
-  const next = duel.vanePlan[duel.revealed];
-  if (next === undefined) return;
-  duel.vaneLaid.push(next);
-  duel.revealed += 1;
-  duel.vaneRead = readPan(duel.laid);
-}
-
-/** Bank the marks the weighing earned, stamp them into the book, and open the next round. */
-function bankRound(duel) {
-  const result = duel.result;
-  if (result === null) return;
-  duel.roundMarks.push({ round: duel.round, winner: result.winner, marks: result.marks });
-  if (result.winner === 'you') {
-    duel.marks.you += result.marks;
-    duel.lastBank = { side: 'you', marks: result.marks };
-    duel.log.push(`ROUND ${duel.round}: you bank ${result.marks}.`);
-  } else if (result.winner === 'rival') {
-    duel.marks.rival += result.marks;
-    duel.lastBank = { side: 'rival', marks: result.marks };
-    duel.log.push(`ROUND ${duel.round}: Vane banks ${result.marks}.`);
-  } else {
-    duel.lastBank = { side: 'level', marks: 0 };
-    duel.log.push(`ROUND ${duel.round}: level pans, nothing banks.`);
-  }
-  duel.message = result.winner === 'you'
-    ? `YOU BANK ${result.marks}`
-    : result.winner === 'rival' ? `VANE BANKS ${result.marks}` : 'THE BEAM HOLDS LEVEL';
-  duel.vaneRead = verdictLine(result.yourTotal, result.rivalTotal);
-}
-
-/** End the duel: the higher mark takes the assay, a level book is a draw on the house's side. */
-function finish(duel) {
-  duel.phase = PHASE.over;
-  duel.phaseTime = 0;
-  if (duel.marks.you > duel.marks.rival) {
-    duel.winner = 'you';
-    duel.message = 'THE ASSAY IS YOURS';
-  } else if (duel.marks.rival > duel.marks.you) {
-    duel.winner = 'rival';
-    duel.message = 'THE OFFICE CLOSES ITS BOOK';
-  } else {
-    duel.winner = 'rival';
-    duel.message = 'LEVEL BOOKS: THE OFFICE KEEPS IT';
-  }
-}
-
-/** Clear the table for the next round: both pans empty, both hands topped up from the decks. */
-function nextRound(duel) {
-  // Every ingot on either pan is spent: it leaves that side's hand for good, and both hands are
-  // topped back up from their own decks. This is the whole economy of the duel, so a heavy pan now
-  // is a light hand in the next round.
-  const spent = new Set([...duel.laid.map((card) => card.id), ...duel.vaneLaid.map((card) => card.id)]);
-  duel.hand = duel.hand.filter((card) => !spent.has(card.id));
-  duel.vaneHand = duel.vaneHand.filter((card) => !spent.has(card.id));
-  duel.laid = [];
-  duel.vaneLaid = [];
-  duel.vanePlan = [];
   duel.round += 1;
-  const draw = (hand, deck) => {
-    while (hand.length < RULES.handMax && deck.length > 0) hand.push(deck.shift());
-  };
-  draw(duel.hand, duel.deck);
-  draw(duel.vaneHand, duel.vaneDeck);
-  if (duel.hand.length === 0) duel.hand = dealDeck(duel.random, 900 + duel.round * 20);
-  if (duel.vaneHand.length === 0) duel.vaneHand = dealDeck(duel.random, 960 + duel.round * 20);
-  duel.doubleRound = duel.random() < 0.3;
-  commitPlan(duel);
+  duel.litSuit = lightSuit(duel.random, duel.litSuit);
+  draw(duel.you, Math.max(0, RULES.handSize - duel.you.hand.length), duel.random);
+  draw(duel.vane, Math.max(0, RULES.handSize - duel.vane.hand.length), duel.random);
+  vaneCommit(duel);
+  duel.revealed = false;
+  duel.drained = 0;
+  duel.result = null;
+  duel.held = false;
+  duel.phase = PHASE.choose;
+  duel.timer = 0;
+  duel.log.push(`Round ${duel.round}. The well lights ${duel.litSuit.toUpperCase()}.`);
 }
 
-/**
- * Advance the duel by one fixed step. Returns an event word the shell uses for sound and shake:
- * 'beat' when the Factor lays, 'bank' when marks land, 'over' when the book closes, else ''.
- */
+/** Step the duel by `dt` seconds of the fixed clock. Every phase has its own beat. */
 export function stepDuel(duel, dt) {
-  if (duel.phase === PHASE.over) {
-    duel.phaseTime += dt;
-    return '';
-  }
-  duel.phaseTime += dt;
-  let event = '';
+  duel.pulse = Math.max(0, duel.pulse - dt * 2.2);
+  for (const floater of duel.floaters) floater.life -= dt;
+  duel.floaters = duel.floaters.filter((f) => f.life > 0);
+  if (duel.phase === PHASE.choose || duel.phase === PHASE.over) return;
 
-  if (duel.phase === PHASE.deal) {
-    if (duel.phaseTime >= HOLD.deal) commitPlan(duel);
-    return '';
-  }
-
-  if (duel.phase === PHASE.intent) {
-    const beats = duel.vanePlan.length * RULES.beat;
-    const wanted = Math.min(duel.vanePlan.length, Math.floor(duel.phaseTime / RULES.beat) + 1);
-    while (duel.revealed < wanted) {
-      layOneBeat(duel);
-      event = 'beat';
+  duel.timer += dt;
+  if (duel.phase === PHASE.reveal) {
+    if (duel.timer >= CLOCK.reveal) {
+      duel.revealed = true;
+      settle(duel);
+      duel.phase = PHASE.flip;
+      duel.timer = 0;
+      if (duel.result.youLost > 0) duel.floaters.push({ side: 'you', text: `−${duel.result.youLost}`, life: 1.6, kind: 'loss' });
+      if (duel.result.vaneLost > 0) duel.floaters.push({ side: 'vane', text: `−${duel.result.vaneLost}`, life: 1.6, kind: 'win' });
     }
-    if (duel.phaseTime >= beats + RULES.intentHold) {
-      duel.phase = PHASE.choose;
-      duel.phaseTime = 0;
-      duel.message = duel.laid.length === 0 ? 'ANSWER IT: LAY YOUR INGOTS' : 'THE BEAM SETTLES';
+  } else if (duel.phase === PHASE.flip) {
+    if (duel.timer >= CLOCK.flip) {
+      duel.phase = PHASE.float;
+      duel.timer = 0;
     }
-    return event;
-  }
-
-  if (duel.phase === PHASE.weigh) {
-    if (duel.phaseTime >= HOLD.weigh) {
-      bankRound(duel);
-      duel.phase = PHASE.bank;
-      duel.phaseTime = 0;
-      event = 'bank';
+  } else if (duel.phase === PHASE.float) {
+    if (duel.timer >= CLOCK.float) {
+      duel.phase = PHASE.drain;
+      duel.timer = 0;
     }
-    return event;
-  }
-
-  if (duel.phase === PHASE.bank) {
-    if (duel.phaseTime >= HOLD.bank) {
-      const done = duel.round >= RULES.roundsMax
-        || duel.marks.you >= RULES.marksToWin
-        || duel.marks.rival >= RULES.marksToWin;
-      if (done) {
-        finish(duel);
-        event = 'over';
-      } else {
-        nextRound(duel);
-      }
+  } else if (duel.phase === PHASE.drain) {
+    drainStep(duel);
+    if (duel.timer >= CLOCK.drain) {
+      duel.phase = PHASE.next;
+      duel.timer = 0;
     }
-    return event;
+  } else if (duel.phase === PHASE.next) {
+    if (duel.timer >= CLOCK.next) nextRound(duel);
+  } else if (duel.phase === PHASE.over) {
+    if (duel.timer >= CLOCK.over) duel.timer = CLOCK.over;
   }
-
-  return event;
 }
 
-/** How far the beam is tilted, -1 (all Vane) to 1 (all you), easing toward the settled weighing. */
-export function beamTilt(duel) {
-  const span = 26;
-  if ((duel.phase === PHASE.weigh || duel.phase === PHASE.bank) && duel.result !== null) {
-    const raw = (duel.result.yourTotal - duel.result.rivalTotal) / span;
-    return Math.max(-1, Math.min(1, raw));
-  }
-  const raw = (duel.marks.you - duel.marks.rival) / span;
-  return Math.max(-1, Math.min(1, raw)) * 0.35;
-}
-
-/** The pans' live totals, for the numbers printed under them while the beam moves. */
-export function panTotals(duel) {
-  if (duel.result !== null && (duel.phase === PHASE.weigh || duel.phase === PHASE.bank)) {
-    return { you: duel.result.yourTotal, rival: duel.result.rivalTotal, live: true };
-  }
-  const yourSum = duel.laid.reduce((sum, card) => sum + card.value, 0);
-  const rivalSum = duel.vaneLaid.reduce((sum, card) => sum + card.value, 0);
-  return { you: yourSum, rival: rivalSum, live: false };
-}
-
-/** A line for the log panel: the newest four entries, oldest first. */
-export function recentLog(duel) {
-  return duel.log.slice(-4);
-}
-
-/** A short word for whose decision it is now, printed in the header. */
-export function turnWord(duel) {
-  if (duel.phase === PHASE.over) return 'ASSAY CLOSED';
-  if (duel.phase === PHASE.intent) return 'VANE COMMITS';
-  if (duel.phase === PHASE.weigh || duel.phase === PHASE.bank) return 'WEIGHING';
-  return 'YOUR WEIGH';
+/** Run the duel forward `seconds` of the fixed clock, whatever phase it is in. */
+export function advance(duel, seconds) {
+  const steps = Math.round(seconds / (1 / 60));
+  for (let i = 0; i < steps; i += 1) stepDuel(duel, 1 / 60);
 }

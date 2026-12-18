@@ -1,182 +1,145 @@
-// The shell: one canvas, one fixed-step loop, and the three screens (title, table, closed book).
-// The page is scaled to fit the window from a 1280x800 stage, so the same frame is drawn on any
-// machine; ?shot=start|play|end|loss and ?seed=N freeze one reproducible scene for a screenshot.
+// The page's own loop: size the canvas to the window at the stage's 16:10, draw whichever screen the duel
+// is on, and pass the pointer and keys to the duel. A page opened with ?shot= draws one still frame and
+// stops, so a screenshot is the same picture every time.
 import { STEP, VIEW } from './config.js';
-import { PHASE, commitWeigh, createDuel, stepDuel, toggleCard } from './duel.js';
-import { actionAt, attachInput, cardAt } from './input.js';
+import { PHASE, SCREEN, createDuel, holdRound, layPull, stepDuel, toggleCard } from './duel.js';
+import { attachInput } from './input.js';
 import { paintEnd, paintTitle } from './screens.js';
 import { paintTable } from './table.js';
-import { readSeed, readShot, stageShot } from './shots.js';
-import { cue } from './audio.js';
+import { readSeed, readShot } from './random.js';
+import { stageReveal, stageShot } from './shots.js';
+import { announce, armAudio, cue } from './audio.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const search = window.location.search;
-const shot = readShot(search);
-const seed = readSeed(search);
+const status = document.getElementById('status');
 
-/** The duel and the screen on show. A shot freezes its scene; a plain page starts on the title. */
-let duel = null;
-let screen = 'title';
-let clock = 0;
-let shake = 0;
+let duel = createDuel(readSeed(window.location.search));
+let screen = SCREEN.title;
+let still = '';
+let last = 0;
+let accumulator = 0;
+let announced = '';
 
-/** Fit the stage to the window: one scale, letterboxed, with the canvas never squashed. */
+/** Size the canvas to the window while keeping the 16:10 stage, letterboxed on the page's dark felt. */
 function fit() {
-  const scale = Math.min(window.innerWidth / VIEW.width, window.innerHeight / VIEW.height);
-  const w = Math.round(VIEW.width * scale);
-  const h = Math.round(VIEW.height * scale);
+  const scale = Math.min(window.innerWidth / VIEW.w, window.innerHeight / VIEW.h);
+  const w = Math.round(VIEW.w * scale);
+  const h = Math.round(VIEW.h * scale);
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
   canvas.style.left = `${Math.round((window.innerWidth - w) / 2)}px`;
   canvas.style.top = `${Math.round((window.innerHeight - h) / 2)}px`;
-  const ratio = Math.min(window.devicePixelRatio ?? 1, 2);
-  canvas.width = Math.round(VIEW.width * ratio);
-  canvas.height = Math.round(VIEW.height * ratio);
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.imageSmoothingEnabled = true;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(VIEW.w * dpr);
+  canvas.height = Math.round(VIEW.h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-/** Open the book: a fresh duel for a seed, from the title or a restart key. */
-function openBook() {
-  duel = createDuel(seed);
-  screen = 'table';
-  shake = 0;
-  cue('weigh');
+/** Start a fresh duel from the same seed: the R key, and the ending's own restart. */
+function restart() {
+  duel = createDuel(readSeed(window.location.search));
+  screen = SCREEN.title;
+  accumulator = 0;
+  cue('pick');
 }
 
-/** Lay or lift one ingot of the hand, with the sound that goes with it. */
-function tapCard(index) {
-  const card = duel.hand[index];
+/** Pick or unpick the card at `index`, with the sound the pick makes. */
+function pick(index) {
+  if (screen !== SCREEN.table || duel.phase !== PHASE.choose) return;
+  const card = duel.you.hand[index];
   if (card === undefined) return;
-  const before = duel.laid.length;
-  if (toggleCard(duel, index)) cue(duel.laid.length > before ? 'lay' : 'lift');
-  else cue('deny');
+  toggleCard(duel, card.id);
+  cue('pick');
 }
 
-/** Weigh the pan: commit the set, shove the beam and let the weighing play out on its own. */
-function weighPan() {
-  const before = duel.phase;
-  commitWeigh(duel);
-  if (duel.phase !== before) {
-    cue('weigh');
-    shake = 6;
-  } else {
-    cue('deny');
-  }
-}
-
-/** Read the input for one frame and act on it: the pointer's pick, keys 1-6, space and enter. */
-function act(input) {
-  if (screen === 'title') {
-    if (input.keydown === 'enter' || input.keydown === 'space' || input.click) openBook();
-    return;
-  }
-  if (screen === 'end') {
-    if (input.keydown === 'enter' || input.keydown === 'space' || input.click) {
-      duel = createDuel(duel.seed + 1);
-      screen = 'table';
-      cue('weigh');
+/** Lay the picked pull, if the rules allow it. */
+function lay() {
+  if (screen !== SCREEN.table) {
+    if (screen === SCREEN.title) {
+      screen = SCREEN.table;
+      cue('lay');
     }
     return;
   }
+  if (layPull(duel)) cue('lay');
+}
 
-  duel.hovered = input.x >= 0 ? (duel.hand[cardAt(input.x, input.y, duel.hand.length)]?.id ?? -1) : -1;
+/** Hold the round: pay a drop and redraw. */
+function hold() {
+  if (screen !== SCREEN.table) return;
+  if (holdRound(duel)) cue('pick');
+}
 
-  for (const index of input.keys) tapCard(index);
-
-  if (input.click && input.x >= 0) {
-    if (actionAt(input.x, input.y)) {
-      if (duel.phase === PHASE.choose) weighPan();
-    } else {
-      const index = cardAt(input.x, input.y, duel.hand.length);
-      if (index >= 0) tapCard(index);
-    }
-  }
-
-  if (input.keydown === 'space' && duel.phase === PHASE.choose) weighPan();
-  if (input.keydown === 'undo' && duel.phase === PHASE.choose && duel.laid.length > 0) {
-    const last = duel.laid.pop();
-    duel.hovered = last.id;
-    cue('lift');
-  }
-  if (input.keydown === 'restart') {
-    duel = createDuel(duel.seed);
-    cue('weigh');
+/** The announcement a screen reader hears, one line per screen and one per round. */
+function say() {
+  const line = screen === SCREEN.title
+    ? 'Dry Well. Press Enter to open the well.'
+    : screen === SCREEN.win
+      ? `The well is yours, with ${duel.you.drops} water left. Press R to play again.`
+      : screen === SCREEN.lose
+        ? `The well runs dry. Vesper keeps ${duel.vane.drops} water. Press R to play again.`
+        : `Round ${duel.round}. Vesper shows ${duel.vane.laid[0] === undefined ? 'nothing' : `${duel.vane.laid[0].suit} ${duel.vane.laid[0].value}`}. Your water ${duel.you.drops}, its water ${duel.vane.drops}.`;
+  if (line !== announced) {
+    announced = line;
+    announce(status, line);
   }
 }
 
-/** One frame: act, advance the fixed step, draw. Shots draw their frozen scene and nothing else. */
-function frame(dt, input) {
-  clock += dt;
-  if (shot === '') act(input);
+/** Draw the current screen once. */
+function paint() {
+  if (screen === SCREEN.title) paintTitle(ctx, readSeed(window.location.search));
+  else if (screen === SCREEN.win || screen === SCREEN.lose) paintEnd(ctx, duel, screen === SCREEN.win);
+  else paintTable(ctx, duel);
+}
 
-  if (screen === 'table' && duel !== null) {
-    const event = stepDuel(duel, dt);
-    if (event === 'beat') cue('beat', 0.2);
-    if (event === 'bank') {
-      cue('bank');
-      shake = 5;
+/** One animated frame: step the duel, then draw. */
+function frame(now) {
+  const dt = last === 0 ? 0 : Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (still === '') {
+    accumulator += dt;
+    while (accumulator >= STEP) {
+      stepDuel(duel, STEP);
+      accumulator -= STEP;
     }
-    if (event === 'over') {
-      screen = 'end';
-      cue(duel.winner === 'you' ? 'win' : 'lose');
-      shake = 9;
+    if (screen === SCREEN.table && duel.phase === PHASE.over) {
+      screen = duel.screen;
+      cue(screen === SCREEN.win ? 'win' : 'lose');
     }
   }
-
-  shake = Math.max(0, shake - dt * 22);
-  const jx = shake > 0 ? (Math.random() - 0.5) * shake : 0;
-  const jy = shake > 0 ? (Math.random() - 0.5) * shake : 0;
-
-  ctx.save();
-  ctx.translate(jx, jy);
-  if (screen === 'title') paintTitle(ctx, clock);
-  else if (screen === 'end' && duel !== null) paintEnd(ctx, duel, clock);
-  else if (duel !== null) paintTable(ctx, duel, clock);
-  ctx.restore();
+  paint();
+  say();
+  requestAnimationFrame(frame);
 }
 
-/** Draw one still frame for a shot, after the stage has settled. */
-function paintOnce() {
-  const draw = () => {
-    ctx.save();
-    if (screen === 'title') paintTitle(ctx, 2.4);
-    else if (screen === 'end') paintEnd(ctx, duel, 1.2);
-    else paintTable(ctx, duel, 1.8);
-    ctx.restore();
-  };
-  draw();
-  window.addEventListener('resize', () => {
-    fit();
-    draw();
-  });
-}
-
-/** Boot: a shot freezes its scene; otherwise the title waits for Enter. */
+/** Boot: stage the asked-for shot if there is one, else the title, then run the loop. */
 function boot() {
   fit();
-  if (shot !== '') {
-    const staged = stageShot(shot, seed);
-    screen = staged.screen;
+  window.addEventListener('resize', fit);
+  const shot = readShot(window.location.search);
+  const seed = readSeed(window.location.search);
+  armAudio(shot);
+  if (shot === 'reveal') {
+    const staged = stageReveal(seed);
     duel = staged.duel;
-    paintOnce();
-    document.body.dataset.shot = shot;
-    window.assayReady = true;
-    return;
+    screen = staged.screen;
+    still = shot;
+  } else if (shot !== '') {
+    const staged = stageShot(shot, seed);
+    duel = staged.duel;
+    screen = staged.screen;
+    still = shot;
   }
-  const input = attachInput(canvas);
-  let last = performance.now();
-  const loop = (now) => {
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-    last = now;
-    frame(dt, input.state);
-    input.settle();
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-  window.assayReady = true;
+  attachInput(canvas, {
+    hand: () => duel.you.hand,
+    onPick: pick,
+    onLay: lay,
+    onHold: hold,
+    onRestart: restart,
+  });
+  window.addEventListener('pointerdown', () => armAudio(still), { once: true });
+  requestAnimationFrame(frame);
 }
 
-window.addEventListener('resize', fit);
 boot();

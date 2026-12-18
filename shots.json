@@ -1,6 +1,6 @@
 [
-  { "name": "1-table.jpg", "query": "?shot=play&seed=1" },
-  { "name": "2-title.jpg", "query": "?shot=start&seed=1" },
-  { "name": "3-assay-won.jpg", "query": "?shot=end&seed=1" },
-  { "name": "4-assay-lost.jpg", "query": "?shot=loss&seed=1" }
+  { "name": "1-table.jpg", "query": "?shot=play&seed=42" },
+  { "name": "2-title.jpg", "query": "?shot=start&seed=42" },
+  { "name": "3-well-won.jpg", "query": "?shot=end&seed=42" },
+  { "name": "4-well-lost.jpg", "query": "?shot=loss&seed=42" }
 ]
