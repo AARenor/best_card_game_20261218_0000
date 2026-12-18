@@ -73,5 +73,11 @@ export function stageShot(name, seed) {
     if (card !== null) strike(state, card);
   }
   if (state.phase === PHASE.CLASH) state.clock = 0.42;
+  // Both cards stand still and flat in a still frame: the flip, the slide and the shake are motion,
+  // not pose, so a screenshot catches the table settled.
+  state.fx.flip = 0;
+  state.fx.shake = 0;
+  state.fx.slide = 0;
+  state.fx.deal = 0;
   return { screen: 'table', state, clock: 2.0 };
 }

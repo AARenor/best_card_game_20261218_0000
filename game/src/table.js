@@ -1,6 +1,8 @@
 // The table: the top bar, the Keeper's panel and its face-up card, your own panel, the bank strip,
 // the two powers, the hand, the cord key, the ledger of past bells and the Keeper's read of you.
-// It also owns the hit boxes, so a click and a drawn card can never disagree.
+// It also owns the hit boxes, so a click and a drawn card can never disagree, and it plays the
+// table's small motions: the deal-in of a fresh hand, the slide of a played card and the snap of a
+// bell that has just been decided.
 
 import { CORDS, FONT, LAYOUT, PALETTE, RULES } from './config.js';
 import { drawCard } from './card.js';
@@ -202,12 +204,18 @@ function drawYourPlay(ctx, state, view) {
     return;
   }
   const played = state.yourPlay !== null;
-  drawCard(ctx, card, cx, box.y + box.h / 2, box.w, box.h, {
+  // The card snaps into the slot: it slides up from a little below, and settles in the first
+  // tenth of a second of the clash, so a bell has weight the instant it is struck.
+  const snap = played && state.fx.slide > 0 ? state.fx.slide / 0.3 : 0;
+  const rise = snap * 26;
+  ctx.save();
+  ctx.globalAlpha = played ? 1 : 0.85;
+  drawCard(ctx, card, cx, box.y + box.h / 2 + rise, box.w, box.h, {
     scale: 1,
     selected: !played,
-    dim: !played,
     glow: played && state.result !== null && state.result.winner === 'you' ? PALETTE.gold : null,
   });
+  ctx.restore();
   const power = card.number + (card.cord === 'stone' ? state.you.bank : 0);
   label(ctx, `POWER ${power}`, cx, box.y + box.h + 24, 16, PALETTE.paper, 'center', FONT.ui, '700');
   if (played && state.yourBanked) spaced(ctx, 'BANKED', cx, box.y + box.h + 40, 10, PALETTE.gold, 'center', FONT.ui, '700', 1.6);
@@ -260,12 +268,20 @@ function drawHand(ctx, state, view) {
   state.you.hand.forEach((card, index) => {
     const box = handBox(state, index);
     const chosen = view.chosen !== null && view.chosen.id === card.id;
-    drawCard(ctx, card, box.x + box.w / 2, box.y + box.h / 2, box.w, box.h, {
+    // The deal-in: a card comes in from the deck's corner, one after another, and settles.
+    const dealt = state.fx.deal > 0 ? Math.max(0, Math.min(1, (state.fx.deal - index * 0.05) / 0.34)) : 1;
+    const ease = 1 - (1 - dealt) * (1 - dealt);
+    const dx = (1 - ease) * 520;
+    const dy = (1 - ease) * 240;
+    ctx.save();
+    ctx.globalAlpha = view.dimHand === true ? 0.62 : 1;
+    drawCard(ctx, card, box.x + box.w / 2 + dx, box.y + box.h / 2 + dy, box.w, box.h, {
       scale: 1.22,
       lift: chosen ? 16 : view.hover === index ? 8 : 0,
       selected: chosen,
-      dim: state.phase !== PHASE.YOURS,
+      dim: view.dimHand === true,
     });
+    ctx.restore();
   });
 }
 

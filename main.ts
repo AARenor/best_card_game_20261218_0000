@@ -16,6 +16,7 @@ import { DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// The two folders the entry is: the game a browser opens and the frames its maker took of it.
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
@@ -33,8 +34,10 @@ const caps: DossierCaps = {
 };
 
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log(`Bramble & Bell handed in: ${join(out, 'dossier.json')}`);
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, 'dossier.json'), dossier);
+  // One line on what was handed in, so a local run says the sizes the gate will read.
+  console.log(`Bramble & Bell handed in: ${join(out, 'dossier.json')} (${Buffer.byteLength(dossier)} bytes)`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error(`main.ts: no dossier.json written: ${err.message}`);

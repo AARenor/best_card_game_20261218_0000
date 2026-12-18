@@ -15,6 +15,9 @@ export const PHASE = {
   OVER: 'over',
 };
 
+/** How long a struck card takes to snap into its slot, in seconds. */
+const SLIDE = 0.3;
+
 /** A fresh duel for `seed`: both roots full, both hands dealt, the Keeper holding the first move. */
 export function createDuel(seed) {
   const deck = shuffledDeck(seed);
@@ -36,12 +39,13 @@ export function createDuel(seed) {
     winner: null,
     reason: null,
     log: [],
-    fx: { shake: 0, flip: 0, hurt: null },
+    fx: { shake: 0, flip: 0, slide: 0, deal: 0, hurt: null },
     titleFan: deck.slice(0, 5),
     hint: 'Click a card, then STRIKE it or BANK it.',
   };
   state.you.hand = drawCards(state.you.deck, RULES.handStart);
   state.keeper.hand = drawCards(state.keeper.deck, RULES.handStart);
+  state.fx.deal = 0.62;
   return state;
 }
 
@@ -104,15 +108,16 @@ function resolve(state) {
   state.result = result;
   if (result.winner === 'you') {
     state.keeper.root = Math.max(0, state.keeper.root - result.damage);
-    state.fx.hurt = { side: 'keeper', amount: result.damage };
+    state.fx.hurt = { side: 'keeper', amount: result.damage, life: 1 };
   } else if (result.winner === 'keeper') {
     state.you.root = Math.max(0, state.you.root - result.damage);
-    state.fx.hurt = { side: 'you', amount: result.damage };
+    state.fx.hurt = { side: 'you', amount: result.damage, life: 1 };
     state.fx.shake = 0.35;
   }
   state.phase = PHASE.CLASH;
   state.clock = RULES.clash;
   state.fx.flip = RULES.flip;
+  state.fx.slide = SLIDE;
   note(state, describe(result), result.winner === 'you' ? 'you' : result.winner === 'keeper' ? 'keeper' : 'plain');
 }
 
@@ -185,6 +190,9 @@ function endDuel(state, winner, reason) {
 export function advance(state, dt, choose) {
   state.fx.shake = Math.max(0, state.fx.shake - dt);
   state.fx.flip = Math.max(0, state.fx.flip - dt);
+  state.fx.slide = Math.max(0, state.fx.slide - dt);
+  state.fx.deal = Math.max(0, state.fx.deal - dt);
+  if (state.fx.hurt !== null) state.fx.hurt.life = Math.max(0, state.fx.hurt.life - dt / RULES.clash);
   if (state.phase === PHASE.OVER) return state;
   state.clock -= dt;
   if (state.clock > 0) return state;
