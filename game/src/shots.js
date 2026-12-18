@@ -1,148 +1,100 @@
-// The four scenes the page can be asked for with ?shot=start|play|end|loss&seed=N. Each one plays the real
-// rules forward from a fresh duel with a simple pilot at the cards, then parks the duel on the frame the
-// screenshot should catch, so the picture is a real render of the game and the same seed gives the same
-// picture every time.
-import { RULES, SUIT_BY_KEY, SUITS } from './config.js';
-import { contestPull, weighPull } from './cards.js';
+// Staged still frames: a real duel state for each named shot, never faked numbers.
 import { PHASE, SCREEN, advance, createDuel, holdRound, layPull, toggleCard } from './duel.js';
+import { bestPull, weighPull } from './cards.js';
 
-/** The card the pilot would add to its pull to gain the most against Vane's committed cards. */
-function bestCard(duel, picked) {
-  let best = null;
-  let bestTotal = -Infinity;
-  for (const card of duel.you.hand) {
-    if (picked.some((c) => c.id === card.id)) continue;
-    const cards = [...picked, card];
-    const outcome = contestPull(cards, duel.vane.laid, duel.litSuit);
-    if (outcome.youTotal > bestTotal) {
-      bestTotal = outcome.youTotal;
-      best = card;
-    }
-  }
-  return best;
-}
-
-/** Play one round: pick up to two cards by their gain, then lay them. */
-function playRound(duel) {
-  let guard = 0;
-  while (duel.phase !== PHASE.choose && duel.phase !== PHASE.over && guard < 20000) {
-    advance(duel, 1 / 60);
-    guard += 1;
-  }
-  if (duel.phase === PHASE.over) return;
-  const picked = [];
-  for (let i = 0; i < RULES.playMax; i += 1) {
-    const card = bestCard(duel, picked);
-    if (card === null) break;
-    const before = contestPull(picked, duel.vane.laid, duel.litSuit).youTotal;
-    const after = contestPull([...picked, card], duel.vane.laid, duel.litSuit).youTotal;
-    if (i > 0 && after - before < 3) break;
-    picked.push(card);
-    toggleCard(duel, card.id);
-  }
-  if (picked.length === 0) toggleCard(duel, duel.you.hand[0].id);
+// Lays the strongest pull the hand can make.
+function layBest(duel) {
+  const cards = bestPull(duel.you.hand, duel.litSuit);
+  if (!cards.length) return false;
+  duel.selected = [];
+  for (const c of cards) toggleCard(duel, c.id);
   layPull(duel);
-  guard = 0;
-  while (duel.phase !== PHASE.choose && duel.phase !== PHASE.over && guard < 20000) {
-    advance(duel, 1 / 60);
-    guard += 1;
-  }
+  return true;
 }
 
-/**
- * The loss screen's own duel: the same pilot that wins the cover, but it gives every third round away by
- * holding — a real defeat over many rounds, with a round strip worth reading. Seeds are walked until the
- * pilot actually loses, so the screen is a defeat and never a lucky win.
- */
-function stageLoss(seed) {
-  for (let offset = 0; offset < 40; offset += 1) {
-    const duel = createDuel(seed + offset);
-    playRounds(duel, playWeakRound, RULES.maxRounds);
-    if (duel.phase !== PHASE.over) advance(duel, 6);
-    if (duel.screen === SCREEN.lose && duel.history.length >= 5) return { screen: SCREEN.lose, duel, shot: 'loss' };
-  }
-  const duel = createDuel(seed);
-  playRounds(duel, playWeakRound, RULES.maxRounds);
-  if (duel.phase !== PHASE.over) advance(duel, 6);
-  return { screen: SCREEN.lose, duel, shot: 'loss' };
-}
-
-/** The round the loss pilot plays: hold every third round, and lay its best pull the rest. */
-function playWeakRound(duel) {
-  let guard = 0;
-  while (duel.phase !== PHASE.choose && duel.phase !== PHASE.over && guard < 20000) {
-    advance(duel, 1 / 60);
-    guard += 1;
-  }
-  if (duel.phase === PHASE.over) return;
-  if (duel.round % 3 === 1) {
-    holdRound(duel);
-  } else {
-    const picked = [];
-    for (let i = 0; i < RULES.playMax; i += 1) {
-      const card = bestCard(duel, picked);
-      if (card === null) break;
-      picked.push(card);
-      toggleCard(duel, card.id);
+// Lays the weakest pair the hand can make, so the pilot really loses ground.
+function layWorst(duel) {
+  let worst = null;
+  let worstTotal = Infinity;
+  for (let i = 0; i < duel.you.hand.length; i += 1) {
+    for (let j = i + 1; j < duel.you.hand.length; j += 1) {
+      const cards = [duel.you.hand[i], duel.you.hand[j]];
+      const { total } = weighPull(cards, duel.litSuit);
+      if (total < worstTotal) { worstTotal = total; worst = cards; }
     }
-    if (picked.length === 0) toggleCard(duel, duel.you.hand[0].id);
-    layPull(duel);
   }
-  guard = 0;
-  while (duel.phase !== PHASE.choose && duel.phase !== PHASE.over && guard < 20000) {
-    advance(duel, 1 / 60);
-    guard += 1;
-  }
+  if (!worst) return false;
+  duel.selected = [];
+  for (const c of worst) toggleCard(duel, c.id);
+  layPull(duel);
+  return true;
 }
 
-/** Run whole rounds with `play` deciding the pull, up to `rounds` of them. */
-function playRounds(duel, play, rounds) {
+// Plays a duel to its end. holdEvery holds that round of every cycle; weak picks the worst pull.
+function playOut(duel, { holdEvery = 0, weak = false } = {}) {
   let guard = 0;
-  while (duel.phase !== PHASE.over && duel.round <= rounds && guard < 60) {
-    play(duel);
+  while (duel.screen !== SCREEN.end && guard < 2000) {
     guard += 1;
+    if (duel.phase !== PHASE.choose) {
+      advance(duel, 0.05);
+      continue;
+    }
+    if (holdEvery && duel.round % holdEvery === 0) holdRound(duel);
+    else if (!(weak ? layWorst(duel) : layBest(duel))) holdRound(duel);
+    advance(duel, 0.05);
   }
+  advance(duel, 2);
+  return duel;
 }
 
-/** A staged frame: which screen to draw, and the duel whose numbers it shows. */
+// Runs the duel forward by whole rounds until the player's turn of the given round.
+function playRounds(duel, rounds) {
+  let guard = 0;
+  while (duel.round < rounds && duel.screen !== SCREEN.end && guard < 600) {
+    guard += 1;
+    if (duel.phase !== PHASE.choose) {
+      advance(duel, 0.05);
+      continue;
+    }
+    layBest(duel);
+    advance(duel, 0.05);
+  }
+  advance(duel, 2);
+  return duel;
+}
+
+// Builds the staged state for a shot name. Returns {screen, duel, shot}.
 export function stageShot(name, seed) {
-  const duel = createDuel(seed);
+  if (name === 'start') {
+    return { screen: SCREEN.title, duel: createDuel(seed), shot: name };
+  }
+
   if (name === 'play') {
-    playRounds(duel, playRound, 4);
-    if (duel.phase === PHASE.over) return { screen: SCREEN.table, duel, shot: name };
-    // Leave the round at the player's choice with two cards already picked, so the frame shows a
-    // decision in progress: a chosen pull, the margin it would win by, and the intent to beat.
-    const picked = [];
-    for (let i = 0; i < RULES.playMax; i += 1) {
-      const card = bestCard(duel, picked);
-      if (card === null) break;
-      picked.push(card);
-      toggleCard(duel, card.id);
-    }
+    const duel = createDuel(seed);
+    playRounds(duel, 5);
+    duel.screen = SCREEN.table;
+    duel.selected = [];
+    for (const c of bestPull(duel.you.hand, duel.litSuit).slice(0, 2)) toggleCard(duel, c.id);
     return { screen: SCREEN.table, duel, shot: name };
   }
+
   if (name === 'end') {
-    playRounds(duel, playRound, RULES.maxRounds);
-    if (duel.phase !== PHASE.over) advance(duel, 6);
-    return { screen: duel.screen === SCREEN.lose ? SCREEN.lose : SCREEN.win, duel, shot: name };
+    for (let s = seed; s < seed + 40; s += 1) {
+      const duel = playOut(createDuel(s));
+      if (duel.result && duel.result.won) return { screen: SCREEN.end, duel, shot: name };
+    }
+    return { screen: SCREEN.end, duel: playOut(createDuel(seed)), shot: name };
   }
-  if (name === 'loss') return stageLoss(seed);
-  return { screen: SCREEN.title, duel, shot: 'start' };
-}
 
-/** A frame caught mid-rival-turn, for the second screenshot: Vane's hidden card just turned over. */
-export function stageReveal(seed) {
-  const duel = createDuel(seed);
-  playRounds(duel, playRound, 3);
-  if (duel.phase === PHASE.over) return { screen: SCREEN.table, duel, shot: 'reveal' };
-  const card = duel.you.hand.slice().sort((a, b) => b.value - a.value)[0];
-  toggleCard(duel, card.id);
-  layPull(duel);
-  advance(duel, 0.9);
-  return { screen: SCREEN.table, duel, shot: 'reveal' };
-}
+  if (name === 'loss') {
+    for (let s = seed; s < seed + 600; s += 1) {
+      const duel = playOut(createDuel(s), { holdEvery: 3, weak: true });
+      if (duel.result && !duel.result.won && duel.result.round >= 5) {
+        return { screen: SCREEN.end, duel, shot: name };
+      }
+    }
+    return { screen: SCREEN.end, duel: playOut(createDuel(seed), { holdEvery: 3, weak: true }), shot: name };
+  }
 
-/** The suit a staged table is lit by, so a shot's legend highlight is the one its cards were weighed in. */
-export function litSuitOf(duel) {
-  return SUIT_BY_KEY[duel.litSuit] ?? SUITS[0];
+  return { screen: SCREEN.title, duel: createDuel(seed), shot: 'start' };
 }

@@ -1,38 +1,37 @@
-// A seeded random source, so every scene the page can be asked for (?shot=play&seed=3) deals the same
-// cards in the same order, and a screenshot taken twice is the same picture twice.
+// Seeded pseudo random helpers and URL flag readers.
 export function makeRandom(seed) {
-  let state = (seed >>> 0) || 1;
+  // mulberry32: small deterministic generator, same seed gives the same duel.
+  let a = (seed >>> 0) || 1;
   const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   return {
     next,
-    int: (max) => Math.floor(next() * max),
+    int: (n) => Math.floor(next() * n),
     pick: (list) => list[Math.floor(next() * list.length)],
     shuffle(list) {
-      const out = list.slice();
-      for (let i = out.length - 1; i > 0; i -= 1) {
+      for (let i = list.length - 1; i > 0; i -= 1) {
         const j = Math.floor(next() * (i + 1));
-        [out[i], out[j]] = [out[j], out[i]];
+        [list[i], list[j]] = [list[j], list[i]];
       }
-      return out;
+      return list;
     },
   };
 }
 
-/** The seed named in a query string, or 1: every scene is reproducible from it. */
+// Reads ?seed=N, defaulting to 42.
 export function readSeed(search) {
-  const found = /[?&]seed=(\d+)/.exec(search);
-  const value = found === null ? 1 : Number(found[1]);
-  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 1;
+  const raw = new URLSearchParams(search || '').get('seed');
+  const n = Number.parseInt(raw ?? '', 10);
+  return Number.isFinite(n) ? n : 42;
 }
 
-/** The shot named in a query string, or '' when the page is being played for real. */
+// Reads ?shot=start|play|end|loss, otherwise null.
 export function readShot(search) {
-  const found = /[?&]shot=([a-z]+)/.exec(search);
-  return found === null ? '' : found[1];
+  const raw = new URLSearchParams(search || '').get('shot');
+  return ['start', 'play', 'end', 'loss'].includes(raw) ? raw : null;
 }

@@ -1,60 +1,58 @@
-// The pointer and the keys: a click finds the card under it or the action it lands on, and the three
-// keys do what the control line says. Coordinates are the stage's, whatever size the window is.
-import { LAYOUT, RULES, VIEW } from './config.js';
+// Hit testing for cards and buttons, plus pointer and key wiring.
+import { LAYOUT, VIEW } from './config.js';
 
-/** The card under a stage point, or -1: the hand is the only row of cards a click can pick. */
+// Returns the hand card under a point, or null.
 export function cardAt(x, y, hand) {
-  const h = LAYOUT.hand;
-  for (let i = 0; i < hand.length; i += 1) {
-    const cx = h.x + i * (h.cardW + h.gap);
-    if (x >= cx && x <= cx + h.cardW && y >= h.y - 20 && y <= h.y + h.cardH) return i;
+  const { cardW, cardH, gap } = LAYOUT.hand;
+  for (let i = 0; i < Math.min(hand.length, 5); i += 1) {
+    const cx = LAYOUT.hand.x + i * (cardW + gap);
+    if (x >= cx && x <= cx + cardW && y >= LAYOUT.hand.y - 16 && y <= LAYOUT.hand.y + cardH) return hand[i];
   }
-  return -1;
+  return null;
 }
 
-/** Which action a stage point lands on: 'lay', 'hold' or ''. */
+// Returns 'lay' or 'hold' for a point on the action row, otherwise null.
 export function actionAt(x, y) {
-  const a = LAYOUT.actions;
-  if (y < a.y - 6 || y > a.y + a.h + 6) return '';
-  if (x >= a.x && x <= a.x + 320) return 'lay';
-  if (x >= a.x + 340 && x <= a.x + 640) return 'hold';
-  return '';
+  const hit = (r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  if (hit(LAYOUT.lay)) return 'lay';
+  if (hit(LAYOUT.hold)) return 'hold';
+  return null;
 }
 
-/**
- * Attach the pointer and the keys to a canvas. `handlers` gets onPick(index), onLay(), onHold() and
- * onRestart(); the canvas is sized by `fit`, so the stage point is the same on every window.
- */
-export function attachInput(canvas, handlers) {
-  const toStage = (event) => {
-    const box = canvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - box.left) / box.width) * VIEW.w,
-      y: ((event.clientY - box.top) / box.height) * VIEW.h,
-    };
+// Converts a pointer event to canvas coordinates using the CSS size.
+function pointTo(event, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * VIEW.w,
+    y: ((event.clientY - rect.top) / rect.height) * VIEW.h,
   };
+}
+
+// Attaches pointer and keyboard handlers. handlers: {pick, lay, hold, open, restart, say}.
+export function attachInput(canvas, handlers) {
   canvas.addEventListener('pointerdown', (event) => {
-    const point = toStage(event);
-    const action = actionAt(point.x, point.y);
-    if (action === 'lay') handlers.onLay();
-    else if (action === 'hold') handlers.onHold();
-    else {
-      const index = cardAt(point.x, point.y, handlers.hand());
-      if (index >= 0) handlers.onPick(index);
-    }
+    const p = pointTo(event, canvas);
+    const action = actionAt(p.x, p.y);
+    if (action === 'lay') { handlers.lay(); return; }
+    if (action === 'hold') { handlers.hold(); return; }
+    const card = handlers.hand ? cardAt(p.x, p.y, handlers.hand()) : null;
+    if (card) handlers.pick(card.id);
   });
+
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
+    const k = event.key;
+    if (k === 'Enter') {
       event.preventDefault();
-      handlers.onLay();
-    } else if (event.key === ' ') {
+      handlers.open();
+    } else if (k === ' ') {
       event.preventDefault();
-      handlers.onHold();
-    } else if (event.key === 'r' || event.key === 'R') {
-      handlers.onRestart();
-    } else if (/^[1-9]$/.test(event.key)) {
-      const index = Number(event.key) - 1;
-      if (index < RULES.handSize) handlers.onPick(index);
+      handlers.hold();
+    } else if (k === 'r' || k === 'R') {
+      handlers.restart();
+    } else if (/^[1-5]$/.test(k)) {
+      const hand = handlers.hand ? handlers.hand() : [];
+      const card = hand[Number(k) - 1];
+      if (card) handlers.pick(card.id);
     }
   });
 }

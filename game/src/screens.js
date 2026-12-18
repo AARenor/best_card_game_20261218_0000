@@ -1,168 +1,148 @@
-// The title and the two endings. The title sets the well and the trade in one frame, with three of the
-// game's own cards laid out beneath it; the endings carry the final water count huge, a strip of every
-// round's two pulls so the result has a visible cause, and one line of the well's own talk.
-import { FONT, PALETTE, RIVAL, RULES, SUITS, VIEW } from './config.js';
-import { cardFace, dropRow, label, panel, roundRect, stamp, write } from './brushes.js';
+// The title and ending screens, sharing the same felt backdrop.
+import { FONT, PALETTE, RIVAL, RULES, SUITS, SUIT_BY_KEY, VIEW } from './config.js';
+import { cardFace, drop, dropRow, label, panel, stamp, write } from './brushes.js';
 
-/** The well's dark water and its lamplight, shared by the title and the endings so the game reads as one place. */
-function backdrop(ctx) {
+// The felt, grain and vignette shared by every screen.
+export function backdrop(ctx) {
   const g = ctx.createLinearGradient(0, 0, 0, VIEW.h);
-  g.addColorStop(0, PALETTE.well);
-  g.addColorStop(0.62, '#0E3230');
-  g.addColorStop(1, '#0A2624');
+  g.addColorStop(0, PALETTE.feltTop);
+  g.addColorStop(0.55, PALETTE.feltMid);
+  g.addColorStop(1, PALETTE.feltLow);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-
   ctx.save();
-  ctx.globalAlpha = 0.15;
+  ctx.globalAlpha = 0.04;
   ctx.strokeStyle = PALETTE.brass;
-  ctx.lineWidth = 1.2;
-  for (let i = 0; i < 27; i += 1) {
-    const y = 30 + i * 30;
+  for (let i = 0; i < 160; i += 1) {
+    const x = (i * 977) % VIEW.w;
+    const y = (i * 613) % VIEW.h;
     ctx.beginPath();
-    for (let x = 0; x <= VIEW.w; x += 32) {
-      const wob = Math.sin(x * 0.006 + i * 0.7) * 10;
-      if (x === 0) ctx.moveTo(x, y + wob);
-      else ctx.lineTo(x, y + wob);
-    }
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 26 + (i % 7) * 10, y + ((i % 5) - 2) * 2);
     ctx.stroke();
   }
   ctx.restore();
-
-  const glow = ctx.createRadialGradient(VIEW.w * 0.5, 330, 40, VIEW.w * 0.5, 380, 660);
-  glow.addColorStop(0, 'rgba(224,168,46,0.28)');
-  glow.addColorStop(1, 'rgba(224,168,46,0)');
-  ctx.fillStyle = glow;
+  const v = ctx.createRadialGradient(VIEW.w / 2, VIEW.h * 0.45, 160, VIEW.w / 2, VIEW.h * 0.45, 780);
+  v.addColorStop(0, 'rgba(0,0,0,0)');
+  v.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = v;
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
 }
 
-/** The title: name, premise, the four trades as chips, three of the deck's cards and the key that starts it. */
+// The title screen: name, premise, suit chips, three sample cards and the seed.
 export function paintTitle(ctx, seed) {
   backdrop(ctx);
-
-  write(ctx, 'DRY WELL', VIEW.w * 0.5, 148, 104, PALETTE.sand, {
-    weight: '700', font: FONT.display, align: 'center', spacing: 12,
+  write(ctx, 'DRY WELL', VIEW.w / 2, 172, {
+    font: FONT.display, size: 116, colour: PALETTE.light, align: 'center', weight: '700', spacing: 12,
+    shadow: { colour: 'rgba(0,0,0,0.6)', blur: 24, y: 6 },
   });
-  write(ctx, 'a card duel for the last water', VIEW.w * 0.5, 196, 26, PALETTE.brass, {
-    weight: '600', font: FONT.display, align: 'center', spacing: 3,
-  });
-
-  panel(ctx, 220, 222, 840, 112, 14, 'rgba(251,243,225,0.96)', 'rgba(224,168,46,0.5)');
-  write(ctx, 'Two caravans, ten drops of water each, twelve rounds at a dry well.', VIEW.w * 0.5, 258, 23, PALETTE.ink, {
-    weight: '700', font: FONT.display, align: 'center',
-  });
-  write(ctx, `${RIVAL.name} shows one card and keeps one in the wings. Beat its pull to spill its water,`, VIEW.w * 0.5, 292, 16, PALETTE.inkSoft, {
-    weight: '600', align: 'center',
-  });
-  write(ctx, 'hold a round to redraw, and be the one still drinking when the well runs dry.', VIEW.w * 0.5, 316, 16, PALETTE.inkSoft, {
-    weight: '600', align: 'center',
+  write(ctx, 'Two caravans, ten drops of water, twelve rounds, and a rival who never blinks.', VIEW.w / 2, 214, {
+    size: 15, colour: 'rgba(234,219,184,0.62)', align: 'center', spacing: 0.6,
   });
 
-  const chipW = 190;
-  const totalW = chipW * SUITS.length + 16 * (SUITS.length - 1);
-  for (let i = 0; i < SUITS.length; i += 1) {
-    const suit = SUITS[i];
-    const x = (VIEW.w - totalW) / 2 + i * (chipW + 16);
-    roundRect(ctx, x, 350, chipW, 62, 10);
-    ctx.fillStyle = suit.color;
-    ctx.fill();
-    write(ctx, suit.glyph, x + 22, 386, 26, PALETTE.white, { weight: '700', align: 'center', baseline: 'middle' });
-    write(ctx, suit.name, x + 42, 380, 17, PALETTE.white, { weight: '800', spacing: 1.4 });
-    write(ctx, suit.power, x + 42, 398, 12.5, 'rgba(20,34,36,0.82)', { weight: '700' });
-  }
+  const pw = 760;
+  const px = (VIEW.w - pw) / 2;
+  panel(ctx, px, 250, pw, 118, PALETTE.paper, PALETTE.paperEdge, 12, 1.5);
+  const lines = [
+    'The well is dry and the road is long. Vesper lays two cards each round, one shown, one in the wings.',
+    'Answer with up to two cards. Pairs, ladders, the lit suit and SALT and MOTH decide the pull.',
+    'Lose the pull and your caravan loses water. Empty the rival, or hold more drops at round twelve.',
+  ];
+  lines.forEach((line, i) => {
+    write(ctx, line, px + 30, 288 + i * 28, { size: 14, colour: PALETTE.ink });
+  });
+
+  const chipW = 168;
+  const gap = 14;
+  const startX = (VIEW.w - (chipW * 4 + gap * 3)) / 2;
+  SUITS.forEach((s, i) => {
+    const cx = startX + i * (chipW + gap);
+    panel(ctx, cx, 392, chipW, 46, 'rgba(18,60,58,0.8)', s.colour, 23, 1.6);
+    write(ctx, s.glyph, cx + 22, 415, { size: 20, colour: s.colour, baseline: 'middle' });
+    write(ctx, s.name, cx + 48, 415, { size: 14, colour: PALETTE.light, baseline: 'middle', weight: '700', spacing: 1.4 });
+    write(ctx, s.power, cx + chipW - 16, 415, { size: 11, colour: PALETTE.dim, align: 'right', baseline: 'middle' });
+  });
 
   const sample = [
     { suit: 'iron', value: 8 },
-    { suit: 'moth', value: 7 },
-    { suit: 'salt', value: 5 },
+    { suit: 'moth', value: 6 },
+    { suit: 'salt', value: 4 },
   ];
-  const cardW = 108;
-  const cardH = 150;
-  const rowW = cardW * sample.length + 22 * (sample.length - 1);
-  for (let i = 0; i < sample.length; i += 1) {
-    cardFace(ctx, sample[i], (VIEW.w - rowW) / 2 + i * (cardW + 22), 428, cardW, cardH, { power: false });
-  }
-  write(ctx, 'PAIR two of a trade  ·  LADDER values that touch  ·  the lit trade pays +2 a card', VIEW.w * 0.5, 600, 14, 'rgba(234,219,184,0.78)', {
-    weight: '600', align: 'center', spacing: 0.6,
+  const cw = 132;
+  const ch = 180;
+  const sg = 22;
+  const sx = (VIEW.w - (cw * 3 + sg * 2)) / 2;
+  sample.forEach((card, i) => {
+    cardFace(ctx, card, sx + i * (cw + sg), 470, cw, ch, { power: true });
   });
 
-  roundRect(ctx, VIEW.w * 0.5 - 176, 618, 352, 54, 12);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fill();
-  write(ctx, 'PRESS ENTER TO OPEN THE WELL', VIEW.w * 0.5, 653, 17, PALETTE.well, {
-    weight: '800', align: 'center', spacing: 1.2,
+  write(ctx, 'PAIR pays +3, IRON +5 · LADDER pays +2 · the lit suit pays +2 a card', VIEW.w / 2, 690, {
+    size: 13, colour: 'rgba(234,219,184,0.62)', align: 'center',
   });
 
-  write(ctx, 'click a card · Enter to lay · Space to hold · R to restart', VIEW.w * 0.5, 700, 13, 'rgba(234,219,184,0.72)', {
-    weight: '600', align: 'center', spacing: 1,
+  const bw = 420;
+  panel(ctx, (VIEW.w - bw) / 2, 706, bw, 54, PALETTE.gold, '#F0C766', 8, 1.5);
+  write(ctx, 'PRESS ENTER TO OPEN THE WELL', VIEW.w / 2, 739, { size: 17, colour: '#20261F', align: 'center', weight: '700', spacing: 1.6 });
+
+  write(ctx, 'ENTER to begin · click a card to pick it · SPACE to hold the round · R to restart', VIEW.w / 2, 782, {
+    size: 11, colour: 'rgba(234,219,184,0.42)', align: 'center',
   });
-  write(ctx, `well ${seed}`, VIEW.w * 0.5, 728, 11.5, 'rgba(234,219,184,0.45)', {
-    weight: '600', align: 'center', font: FONT.mono,
-  });
+  write(ctx, `seed ${seed}`, VIEW.w - 24, 782, { size: 11, colour: 'rgba(234,219,184,0.32)', align: 'right', font: FONT.mono });
 }
 
-/** One ending, shared by the win and the loss so the two read as the same ritual, differently lit. */
+// The ending screen, one function for both outcomes.
 export function paintEnd(ctx, duel, won) {
   backdrop(ctx);
-  const accent = won ? PALETTE.water : PALETTE.rust;
-  const title = won ? 'THE WELL IS YOURS' : 'THE WELL RUNS DRY';
-  const line = won
-    ? 'Vesper ropes off its skins and leaves you the water.'
-    : 'Vesper drinks first, and your caravan moves on dry.';
-
-  write(ctx, title, VIEW.w * 0.5, 132, 58, accent, {
-    weight: '700', font: FONT.display, align: 'center', spacing: 5,
+  const gold = PALETTE.gold;
+  write(ctx, won ? 'THE WELL IS YOURS' : 'THE WELL RUNS DRY', VIEW.w / 2, 150, {
+    font: FONT.display, size: 76, colour: won ? gold : PALETTE.blood, align: 'center', weight: '700', spacing: 6,
+    shadow: { colour: 'rgba(0,0,0,0.65)', blur: 26, y: 6 },
   });
-  write(ctx, line, VIEW.w * 0.5, 166, 18, 'rgba(234,219,184,0.88)', { weight: '600', align: 'center' });
+  write(ctx, won
+    ? 'Vesper caps the well and rolls its cart away. Your barrels are the only ones still wet.'
+    : `${RIVAL.name} takes the well. Your last drop goes into the sand and the road stays long.`,
+  VIEW.w / 2, 192, { size: 15, colour: 'rgba(234,219,184,0.66)', align: 'center' });
 
-  panel(ctx, 240, 192, 800, 128, 14, 'rgba(251,243,225,0.96)', 'rgba(224,168,46,0.45)');
-  write(ctx, 'YOU', 276, 222, 14, PALETTE.inkSoft, { weight: '800', spacing: 2 });
-  write(ctx, `${duel.you.drops}`, 276, 280, 58, PALETTE.waterDeep, { weight: '800', font: FONT.display, baseline: 'middle' });
-  dropRow(ctx, 276, 304, duel.you.drops, RULES.drops, 5);
-  write(ctx, 'WATER LEFT', 344, 280, 12, PALETTE.inkSoft, { weight: '700', baseline: 'middle' });
-
-  write(ctx, RIVAL.name, 662, 222, 14, PALETTE.inkSoft, { weight: '800', spacing: 2 });
-  write(ctx, `${duel.vane.drops}`, 662, 280, 58, PALETTE.rust, { weight: '800', font: FONT.display, baseline: 'middle' });
-  dropRow(ctx, 662, 304, duel.vane.drops, RULES.drops, 5);
-  write(ctx, 'WATER LEFT', 730, 280, 12, PALETTE.inkSoft, { weight: '700', baseline: 'middle' });
-
-  stamp(ctx, `DECIDED IN ROUND ${duel.round} OF ${RULES.maxRounds}`, 566, 350, 14, PALETTE.well, PALETTE.white);
-
-  // The whole duel as a strip: every round's two pulls and who took it, so the ending has a visible cause.
-  const strip = duel.history;
-  if (strip.length > 0) {
-    panel(ctx, 120, 378, 1040, 166, 12, 'rgba(18,60,58,0.9)', 'rgba(224,168,46,0.35)');
-    label(ctx, 'ROUND BY ROUND', 144, 404, 12, 'rgba(234,219,184,0.72)');
-    const colW = Math.min(104, Math.floor(920 / strip.length));
-    const startX = 144;
-    for (let i = 0; i < strip.length; i += 1) {
-      const r = strip[i];
-      const x = startX + i * colW;
-      const mineWins = r.you > r.vane;
-      const level = r.you === r.vane;
-      write(ctx, `${i + 1}`, x, 430, 13, 'rgba(234,219,184,0.6)', { weight: '800', font: FONT.mono });
-      write(ctx, `${r.you}`, x, 466, 30, mineWins ? PALETTE.water : level ? 'rgba(234,219,184,0.8)' : 'rgba(234,219,184,0.55)', {
-        weight: '800', font: FONT.display,
-      });
-      write(ctx, `${r.vane}`, x, 498, 22, mineWins ? 'rgba(234,219,184,0.5)' : level ? 'rgba(234,219,184,0.8)' : PALETTE.rust, {
-        weight: '700', font: FONT.display,
-      });
-      ctx.fillStyle = mineWins ? PALETTE.water : level ? 'rgba(234,219,184,0.4)' : PALETTE.rust;
-      ctx.fillRect(x, 508, colW - 22, 5);
-    }
-    write(ctx, 'YOU', 144, 532, 11, PALETTE.water, { weight: '800', spacing: 1.6 });
-    write(ctx, `${RIVAL.name}`, 190, 532, 11, PALETTE.rust, { weight: '800', spacing: 1.6 });
-    write(ctx, `${strip.filter((r) => r.you > r.vane).length} rounds to you`, 1100, 532, 11, 'rgba(234,219,184,0.6)', {
-      weight: '700', align: 'right', spacing: 0.6,
-    });
+  const pw = 720;
+  const px = (VIEW.w - pw) / 2;
+  panel(ctx, px, 224, pw, 146, PALETTE.paper, PALETTE.paperEdge, 12, 1.5);
+  const cols = [
+    { t: 'YOUR WATER', v: duel.you.drops, c: PALETTE.ink, x: px + 40, align: 'left' },
+    { t: 'VESPER', v: duel.vane.drops, c: PALETTE.ink, x: px + pw - 40, align: 'right' },
+  ];
+  for (const c of cols) {
+    label(ctx, c.t, c.x, 256, PALETTE.secondary, 11, c.align);
+    write(ctx, String(c.v), c.x, 318, { font: FONT.display, size: 62, colour: c.c, align: c.align, weight: '700' });
+    const rx = c.align === 'left' ? c.x + 10 : c.x - 10 - 9 * 19;
+    dropRow(ctx, rx, 344, c.v, RULES.drops, 7, 19, PALETTE.waterDeep);
   }
+  write(ctx, 'drops of water', px + pw / 2, 300, { size: 11, colour: PALETTE.secondary, align: 'center' });
+  stamp(ctx, `ROUND ${duel.result ? duel.result.round : duel.round} DECIDED IT`, px + pw / 2, 352, PALETTE.blood, -0.03, 13);
 
-  roundRect(ctx, VIEW.w * 0.5 - 160, 566, 320, 50, 10);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fill();
-  write(ctx, 'PRESS R TO PLAY AGAIN', VIEW.w * 0.5, 599, 17, PALETTE.well, { weight: '800', align: 'center', spacing: 1.2 });
-
-  write(ctx, 'the well remembers every pull', VIEW.w * 0.5, 660, 12.5, 'rgba(234,219,184,0.42)', {
-    weight: '600', align: 'center', spacing: 0.8,
+  const aw = 1160;
+  const ax = (VIEW.w - aw) / 2;
+  panel(ctx, ax, 388, aw, 250, PALETTE.dark, PALETTE.darkEdge, 12, 1.5);
+  label(ctx, 'ROUND BY ROUND', ax + 22, 414, PALETTE.dim, 11);
+  const hist = duel.history;
+  const colW = Math.min(84, (aw - 44) / Math.max(1, RULES.maxRounds));
+  hist.forEach((h, i) => {
+    const cx = ax + 22 + i * colW;
+    write(ctx, String(h.round), cx + colW / 2 - 6, 442, { size: 12, colour: PALETTE.dim, align: 'center' });
+    write(ctx, h.held ? '—' : String(h.youTotal), cx + colW / 2 - 6, 476, { font: FONT.display, size: 24, colour: h.winner === 'you' ? PALETTE.gold : PALETTE.light, align: 'center', weight: '700' });
+    write(ctx, h.held ? '—' : String(h.vaneTotal), cx + colW / 2 - 6, 508, { font: FONT.display, size: 24, colour: h.winner === 'vane' ? PALETTE.water : PALETTE.dim, align: 'center' });
+    const barC = h.winner === 'you' ? PALETTE.gold : h.winner === 'vane' ? PALETTE.water : PALETTE.dim;
+    ctx.fillStyle = barC;
+    const bh = h.held ? 4 : 26;
+    ctx.fillRect(cx + 6, 566 - bh, colW - 18, bh);
   });
+  if (!hist.length) write(ctx, 'No round was settled.', ax + 22, 500, { size: 13, colour: PALETTE.dim });
+  write(ctx, 'gold bar: you took the round · blue bar: Vesper took it', ax + 22, 614, { size: 11, colour: 'rgba(234,219,184,0.45)' });
+  write(ctx, duel.result ? duel.result.reason : '', ax + aw - 22, 614, { size: 11, colour: 'rgba(234,219,184,0.45)', align: 'right' });
+
+  const bw = 400;
+  panel(ctx, (VIEW.w - bw) / 2, 668, bw, 54, PALETTE.gold, '#F0C766', 8, 1.5);
+  write(ctx, 'PRESS R TO PLAY AGAIN', VIEW.w / 2, 701, { size: 17, colour: '#20261F', align: 'center', weight: '700', spacing: 1.6 });
+  write(ctx, `seed ${duel.seed}`, VIEW.w / 2, 756, { size: 11, colour: 'rgba(234,219,184,0.35)', align: 'center', font: FONT.mono });
+  void drop;
+  void SUIT_BY_KEY;
 }
