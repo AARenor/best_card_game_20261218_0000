@@ -156,12 +156,12 @@ function drawLane(ctx, state, lane) {
   // played yet, and the difference is visible without a word.
   ghosts.forEach((card, index) => {
     const gx = ix + (theirs.length + index) * (CARD.w + CARD.gap);
-    cardFace(ctx, card, gx, LAYOUT.itsRow, CARD.w, CARD.h, { alpha: 0.52 });
+    cardFace(ctx, card, gx, LAYOUT.itsRow, CARD.w, CARD.h, { alpha: 0.88 });
     ctx.save();
     ctx.setLineDash([7, 5]);
     roundRect(ctx, gx - 3, LAYOUT.itsRow - 3, CARD.w + 6, CARD.h + 6, CARD.w * 0.11);
-    ctx.strokeStyle = 'rgba(224, 183, 106, 0.85)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(224, 183, 106, 0.95)';
+    ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.restore();
   });
@@ -331,7 +331,7 @@ function drawHand(ctx, state) {
 
 /** The suit key, printed under the hand: each suit, its shape, its colour and its role. */
 function drawKey(ctx, state) {
-  const y = LAYOUT.foot.y + 2;
+  const y = LAYOUT.foot.y + 3;
   text(ctx, 'THE FOUR WATERS', 40, y + 2, {
     font: `700 10px ${FONT.ui}`,
     fill: PALETTE.dim,
@@ -346,7 +346,7 @@ function drawKey(ctx, state) {
       fill: suit.colour,
       spacing: 0.8,
     });
-    text(ctx, suit.note, x + 76, y + 2, {
+    text(ctx, suit.note, x + 80, y + 2, {
       font: `500 11px ${FONT.ui}`,
       fill: PALETTE.muted,
     });
