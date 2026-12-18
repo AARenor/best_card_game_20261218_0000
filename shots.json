@@ -1,6 +1,6 @@
 [
-  { "name": "1-table.jpg", "query": "?shot=play&seed=31" },
+  { "name": "1-table.jpg", "query": "?shot=play&seed=29" },
   { "name": "2-title.jpg", "query": "?shot=start&seed=7" },
-  { "name": "3-victory.jpg", "query": "?shot=end&seed=36" },
-  { "name": "4-defeat.jpg", "query": "?shot=end&seed=35" }
+  { "name": "3-victory.jpg", "query": "?shot=end&seed=19" },
+  { "name": "4-defeat.jpg", "query": "?shot=end&seed=9" }
 ]

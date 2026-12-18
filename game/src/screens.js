@@ -116,12 +116,13 @@ export function drawEnd(ctx, state, won) {
 
   const verdict = won ? 'THE GROVE IS YOURS' : 'THE GROVE CLOSES';
   label(ctx, verdict, 640, 486, 52, PALETTE.paper, 'center', FONT.display, '700');
+  const lastBell = `the last bell, ${RULES.bellMax}`;
   const reason = won
     ? state.reason === 'bells'
-      ? `You held the higher root when the fourteenth bell rang, ${state.you.root} to ${state.keeper.root}.`
+      ? `You held the higher root at ${lastBell}, ${state.you.root} to ${state.keeper.root}.`
       : `The Keeper's root broke at bell ${state.bell}, with ${state.you.root} of yours still standing.`
     : state.reason === 'bells'
-      ? `It held the higher root when the fourteenth bell rang, ${state.keeper.root} to ${state.you.root}.`
+      ? `It held the higher root at ${lastBell}, ${state.keeper.root} to ${state.you.root}.`
       : `Your root broke at bell ${state.bell}, with ${state.keeper.root} of the Keeper's still standing.`;
   wrap(ctx, reason, 800, 17, FONT.ui, '400').forEach((line, i) => {
     label(ctx, line, 640, 522 + i * 25, 17, PALETTE.paper, 'center', FONT.ui, '400');

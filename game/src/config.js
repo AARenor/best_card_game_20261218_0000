@@ -8,12 +8,12 @@ export const VIEW = { width: 1280, height: 800 };
 export const STEP = 1 / 60;
 
 export const RULES = {
-  root: 24,
+  root: 14,
   handStart: 5,
   handMax: 6,
   bankMax: 2,
-  bellMax: 14,
-  damageCap: 8,
+  bellMax: 12,
+  damageCap: 9,
   // The Keeper's turn is paced in beats of about 700 ms so each of its moves can be watched and its
   // numbers read, instead of the whole turn resolving in one frame.
   beat: 0.7,
